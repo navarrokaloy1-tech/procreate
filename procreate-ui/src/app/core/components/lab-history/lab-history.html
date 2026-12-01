@@ -1,0 +1,194 @@
+<!--
+  One test's history for one patient. The sheet stays until it is dismissed —
+  clicking the backdrop does not close it, the same as every other modal here.
+-->
+<div class="modal-backdrop" *ngIf="open">
+  <div class="modal-sheet modal-sheet--wide lab-history" role="dialog" aria-modal="true">
+    <div class="modal-sheet__head">
+      <div>
+        <h3 class="modal-sheet__title">
+          <app-icon name="history" [size]="19"></app-icon>
+          {{ history?.testName || testName }} History
+        </h3>
+        <p class="modal-sheet__desc" *ngIf="history">
+          {{ history.categoryName }} &middot; {{ history.department }}
+          <span *ngIf="history.testCode"> &middot; <span class="cell-code">{{ history.testCode }}</span></span>
+        </p>
+      </div>
+      <button type="button" class="modal-sheet__close" (click)="close()" aria-label="Close">
+        <app-icon name="x" [size]="18"></app-icon>
+      </button>
+    </div>
+
+    <div class="modal-sheet__body">
+      <!-- Loading -->
+      <div class="lab-history__state" *ngIf="isLoading">
+        <span class="spinner"></span>
+        <p>Looking up past results&hellip;</p>
+      </div>
+
+      <div class="alert alert-danger" *ngIf="errorMessage">{{ errorMessage }}</div>
+
+      <ng-container *ngIf="!isLoading && !errorMessage && history">
+        <!-- Nothing to compare -->
+        <div class="lab-history__state" *ngIf="entryCount === 0">
+          <app-icon name="flask" [size]="26"></app-icon>
+          <p>No past results for this test yet. Readings appear here once an order has been read.</p>
+        </div>
+
+        <ng-container *ngIf="entryCount > 0">
+          <!-- ---------- Pick the dates ---------- -->
+          <div class="lab-history__section">
+            <div class="lab-history__section-head">
+              <h4 class="lab-history__section-title">Select Dates</h4>
+              <div class="lab-history__section-actions">
+                <span class="lab-history__count">{{ selectedCount }} of {{ entryCount }} selected</span>
+                <button type="button" class="btn btn-sm btn-secondary" (click)="selectAll()">Select all</button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-secondary"
+                  (click)="clearSelection()"
+                  [disabled]="selectedCount === 0"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            <div class="date-picks">
+              <label
+                class="date-pick"
+                *ngFor="let entry of visibleEntries"
+                [class.selected]="isSelected(entry.orderId)"
+              >
+                <input
+                  type="checkbox"
+                  [checked]="isSelected(entry.orderId)"
+                  (change)="toggle(entry.orderId)"
+                />
+                <span class="date-pick__body">
+                  <span class="date-pick__date">{{ entry.resultDate | date: 'MMM d, y' }}</span>
+                  <span class="date-pick__meta">
+                    <span class="cell-code">{{ entry.orderCode }}</span>
+                  </span>
+                </span>
+                <span class="pill pill--danger pill--sm" *ngIf="entry.isAbnormal">Abnormal</span>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              class="btn btn-sm btn-secondary lab-history__more"
+              *ngIf="hiddenDateCount > 0 || showAllDates"
+              (click)="toggleAllDates()"
+            >
+              <app-icon [name]="showAllDates ? 'chevron-up' : 'chevron-down'" [size]="14"></app-icon>
+              {{ showAllDates ? 'Show recent only' : 'Show ' + hiddenDateCount + ' older' }}
+            </button>
+          </div>
+
+          <!-- ---------- Compare them ---------- -->
+          <div class="lab-history__section">
+            <div class="lab-history__section-head">
+              <h4 class="lab-history__section-title">Compare Results</h4>
+            </div>
+
+            <p class="text-muted" *ngIf="selectedCount === 0">
+              Tick a date above to put its result in the comparison.
+            </p>
+
+            <!-- Measured tests: one block per parameter, newest reading first -->
+            <ng-container *ngIf="selectedCount > 0 && history.resultKind === 'parameters'">
+              <div class="compare" *ngFor="let group of compareGroups">
+                <div class="compare__head">
+                  <span class="compare__name">{{ group.name }}</span>
+                  <span class="compare__range" *ngIf="group.referenceRange">
+                    Reference {{ group.referenceRange }}{{ group.unit ? ' ' + group.unit : '' }}
+                  </span>
+                </div>
+
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Result</th>
+                        <th>Reference Range</th>
+                        <th>Status</th>
+                        <th>Change</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr *ngFor="let row of group.rows" [class.row--flagged]="isAbnormalFlag(row.flag)">
+                        <td>
+                          <span class="compare__date">{{ row.resultDate | date: 'MMM d, y' }}</span>
+                          <span class="compare__order cell-code">{{ row.orderCode }}</span>
+                        </td>
+                        <td>
+                          <span class="compare__value">{{ valueLabel(row.value) }}</span>
+                          <!-- A unit belongs on a measurement, not on "Hemolysed". -->
+                          <span class="compare__unit" *ngIf="row.unit && row.numericValue !== null">{{ row.unit }}</span>
+                        </td>
+                        <td>
+                          {{ row.referenceRange || '&mdash;' }}
+                          <span class="compare__unit" *ngIf="row.referenceRange && row.unit">{{ row.unit }}</span>
+                        </td>
+                        <td><span [class]="flagPill(row.flag)">{{ flagLabel(row.flag) }}</span></td>
+                        <td>
+                          <span [class]="deltaClass(row.delta)" *ngIf="row.delta !== null">
+                            <app-icon
+                              name="trending-up"
+                              [size]="13"
+                              class="delta__icon"
+                              *ngIf="row.delta !== 0"
+                            ></app-icon>
+                            {{ deltaLabel(row.delta) }}
+                          </span>
+                          <span class="text-muted" *ngIf="row.delta === null">&mdash;</span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </ng-container>
+
+            <!-- Studies that are read rather than measured -->
+            <ng-container *ngIf="selectedCount > 0 && history.resultKind === 'narrative'">
+              <div class="narrative" *ngFor="let row of narrativeRows">
+                <div class="narrative__head">
+                  <span class="compare__date">{{ row.resultDate | date: 'MMM d, y' }}</span>
+                  <span class="compare__order cell-code">{{ row.orderCode }}</span>
+                  <span [class]="row.isAbnormal ? 'pill pill--danger' : 'pill pill--success'">
+                    {{ row.isAbnormal ? 'Abnormal' : 'Normal' }}
+                  </span>
+                </div>
+                <p class="narrative__body">{{ row.findings || 'No findings were written up.' }}</p>
+                <p class="narrative__by" *ngIf="row.resultedBy">Read by {{ row.resultedBy }}</p>
+              </div>
+            </ng-container>
+          </div>
+        </ng-container>
+      </ng-container>
+    </div>
+
+    <div class="modal-sheet__foot">
+      <span class="modal-sheet__foot__note" *ngIf="history && entryCount > 0">
+        {{ entryCount }} past result{{ entryCount === 1 ? '' : 's' }} on file
+      </span>
+      <!-- Prints the dates that are ticked, so the sheet matches the screen. -->
+      <button
+        type="button"
+        class="btn btn-secondary"
+        *ngIf="history && entryCount > 0"
+        (click)="printSelected()"
+        [disabled]="selectedCount === 0 || isPrinting"
+        [title]="selectedCount === 0 ? 'Tick at least one date to print' : 'Print or save the comparison as a PDF'"
+      >
+        <app-icon name="printer" [size]="16"></app-icon>
+        {{ isPrinting ? 'Preparing...' : 'Print / Save PDF' }}
+      </button>
+      <button type="button" class="btn btn-primary" (click)="close()">Close</button>
+    </div>
+  </div>
+</div>

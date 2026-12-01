@@ -1,0 +1,267 @@
+:host {
+  display: contents;
+}
+
+.lab-history {
+  &__state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 44px 24px;
+    text-align: center;
+    color: var(--text-secondary);
+
+    p {
+      margin: 0;
+      max-width: 42ch;
+    }
+
+    .app-icon {
+      color: var(--secondary-dark);
+    }
+  }
+
+  &__section {
+    & + & {
+      margin-top: 26px;
+      padding-top: 22px;
+      border-top: 1px solid var(--border-color);
+    }
+  }
+
+  &__section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+
+  &__section-title {
+    margin: 0;
+    font-size: var(--font-size-sm);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--primary);
+  }
+
+  &__section-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &__count {
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+  }
+
+  &__more {
+    margin-top: 10px;
+  }
+}
+
+// ------------------------------------------------------------
+// The dates on offer
+// ------------------------------------------------------------
+
+// A grid rather than a list: a year of monthly readings fits in a few rows
+// and stays scannable, where one per line would push the comparison off the
+// bottom of the sheet before you reached it.
+.date-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 8px;
+}
+
+.date-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  background: var(--white);
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+
+  &:hover {
+    border-color: var(--secondary);
+  }
+
+  &.selected {
+    border-color: var(--primary);
+    background: var(--primary-light);
+  }
+
+  input[type='checkbox'] {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  &__date {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  &__meta {
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+  }
+
+  .pill--sm {
+    padding: 0.1rem 0.5rem;
+    font-size: 11px;
+  }
+}
+
+// ------------------------------------------------------------
+// The comparison
+// ------------------------------------------------------------
+
+.compare {
+  & + & {
+    margin-top: 18px;
+  }
+
+  &__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+
+  &__name {
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  &__range {
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+  }
+
+  &__date {
+    display: block;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  &__order {
+    display: block;
+    margin-top: 2px;
+  }
+
+  &__value {
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  &__unit {
+    margin-left: 4px;
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+  }
+}
+
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+}
+
+// A reading outside its range is the thing somebody opened this sheet for,
+// so the whole row is tinted rather than only its badge.
+.row--flagged {
+  background: var(--danger-light);
+}
+
+// Signed difference against the next-older reading shown. No chart library
+// here, and one is not worth adding for a column of five numbers.
+.delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  white-space: nowrap;
+
+  &--up {
+    color: #a71d2a;
+  }
+
+  &--down {
+    color: var(--secondary-dark);
+
+    // No trending-down glyph in the set, and a flipped arrow reads as one.
+    .delta__icon {
+      transform: scaleY(-1);
+    }
+  }
+
+  &--flat {
+    color: var(--text-muted);
+  }
+}
+
+// ------------------------------------------------------------
+// Studies that are read rather than measured
+// ------------------------------------------------------------
+
+.narrative {
+  padding: 14px 16px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  background: var(--white);
+
+  & + & {
+    margin-top: 10px;
+  }
+
+  &__head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+
+    .compare__date,
+    .compare__order {
+      display: inline;
+      margin: 0;
+    }
+  }
+
+  &__body {
+    margin: 0;
+    white-space: pre-wrap;
+    color: var(--text-primary);
+  }
+
+  &__by {
+    margin: 8px 0 0;
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+  }
+}
+
+@media (max-width: 620px) {
+  .date-picks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

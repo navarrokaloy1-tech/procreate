@@ -70,6 +70,8 @@ export interface ResultDocument {
 
 export interface LabHistoryEntry {
   id: number;
+  /** The test behind the row — the key the history sheet compares by. */
+  labTestId: number;
   orderCode: string;
   department: string;
   categoryName: string;
@@ -366,6 +368,25 @@ export class PatientDetailComponent implements OnInit {
 
   openOrder(entry: LabHistoryEntry): void {
     this.router.navigate(['/app/lab-results', entry.id]);
+  }
+
+  // ----------------------------------------------------------
+  // Past readings of one test
+  // ----------------------------------------------------------
+
+  /**
+   * The row whose test the history sheet is open on, or null when it is shut.
+   * Held as the row rather than a bare id so the sheet has a title to show
+   * before its own call comes back.
+   */
+  historyFor: LabHistoryEntry | null = null;
+
+  openLabHistory(entry: LabHistoryEntry): void {
+    this.historyFor = entry;
+  }
+
+  closeLabHistory(): void {
+    this.historyFor = null;
   }
 
   // ----------------------------------------------------------

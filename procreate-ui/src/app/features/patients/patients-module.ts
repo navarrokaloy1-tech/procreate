@@ -14,6 +14,7 @@ import { ResultDeliveryComponent } from '../../core/components/result-delivery/r
 import { TestOrderSheetComponent } from '../../core/components/test-order-sheet/test-order-sheet';
 import { ScrollOnErrorDirective } from '../../core/directives/scroll-on-error.directive';
 import { PatientSummaryComponent } from '../../core/components/patient-summary/patient-summary';
+import { LabHistoryComponent } from '../../core/components/lab-history/lab-history';
 
 @NgModule({
   declarations: [
@@ -34,6 +35,7 @@ import { PatientSummaryComponent } from '../../core/components/patient-summary/p
     TestOrderSheetComponent,
     ScrollOnErrorDirective,
     PatientSummaryComponent,
+    LabHistoryComponent,
   ],
 })
 export class PatientsModule {}

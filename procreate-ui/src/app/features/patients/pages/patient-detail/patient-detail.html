@@ -121,6 +121,16 @@
             </span>
           </span>
           <span class="table-actions">
+            <!-- Every other time this same test was run for this patient. -->
+            <button
+              type="button"
+              class="btn btn-sm btn-secondary lab-row__history"
+              (click)="$event.stopPropagation(); openLabHistory(entry)"
+              [title]="'Past ' + entry.testName + ' results'"
+            >
+              <app-icon name="history" [size]="14"></app-icon>
+              History
+            </button>
             <button
               type="button"
               class="table-actions__btn"
@@ -1032,3 +1042,14 @@
   (closed)="closeOrderTests()"
   (ordered)="onTestsOrdered($event)"
 ></app-test-order-sheet>
+
+<!-- Every past reading of one test for this patient, side by side. Both keys
+     come from the row that was clicked, so the sheet can only ever ask about
+     this patient and that test. -->
+<app-lab-history
+  [open]="historyFor !== null"
+  [patientId]="patientId"
+  [labTestId]="historyFor?.labTestId ?? null"
+  [testName]="historyFor?.testName ?? ''"
+  (closed)="closeLabHistory()"
+></app-lab-history>

@@ -357,6 +357,228 @@ public class ResultSheetPdf
         doc.Add(table);
     }
 
+    // ------------------------------------------------------------
+    // One test over time
+    // ------------------------------------------------------------
+
+    /// <summary>
+    /// A comparison of one test's past readings for one patient, on the same
+    /// letterhead as a result sheet so it files with them.
+    ///
+    /// It carries no signature block. A result sheet is a released finding and
+    /// is signed for; this is a look back over findings that were each signed
+    /// for already, and putting a signature line on it would claim an approval
+    /// nobody gave.
+    /// </summary>
+    public byte[] BuildHistory(
+        ClinicSettings clinic,
+        ResultDeliveryController.DeliveryPatientDto patient,
+        HistorySheet sheet,
+        string printedBy,
+        byte[]? qrPng)
+    {
+        using var ms = new MemoryStream();
+        using var writer = new PdfWriter(ms);
+        using var pdf = new PdfDocument(writer);
+
+        var regular = PdfFontFactory.CreateFont(StandardFonts.HELVETICA);
+        var bold = PdfFontFactory.CreateFont(StandardFonts.HELVETICA_BOLD);
+        var italic = PdfFontFactory.CreateFont(StandardFonts.HELVETICA_OBLIQUE);
+
+        var emblemPath = Path.Combine(_assetsPath, "logo.png");
+        if (File.Exists(emblemPath))
+            pdf.AddEventHandler(PdfDocumentEvent.END_PAGE,
+                new WatermarkHandler(ImageDataFactory.Create(emblemPath)));
+
+        var doc = new Document(pdf, PageSize.A4);
+        doc.SetMargins(32, 36, 32, 36);
+
+        AddLetterhead(doc, clinic, regular, bold, qrPng);
+        AddRule(doc);
+        AddHistoryPatientBlock(doc, patient, sheet, printedBy, regular, bold);
+        AddRule(doc);
+
+        doc.Add(new Paragraph($"{sheet.TestName} — Result History")
+            .SetFont(bold).SetFontSize(13).SetFontColor(Rule)
+            .SetMarginTop(14).SetMarginBottom(1));
+
+        var subtitle = string.Join("  |  ", new[]
+            {
+                sheet.CategoryName, sheet.Department,
+                sheet.TestCode.Length > 0 ? $"Code {sheet.TestCode}" : ""
+            }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        if (subtitle.Length > 0)
+            doc.Add(new Paragraph(subtitle)
+                .SetFont(regular).SetFontSize(9).SetFontColor(Muted).SetMarginBottom(4));
+
+        if (sheet.Columns.Count == 0)
+        {
+            doc.Add(new Paragraph("No readings were selected for comparison.")
+                .SetFont(italic).SetFontSize(9.5f).SetFontColor(Muted).SetMarginTop(12));
+        }
+        else if (sheet.Parameters.Count > 0)
+        {
+            foreach (var block in sheet.Parameters)
+                AddHistoryParameter(doc, block, regular, bold);
+        }
+        else
+        {
+            foreach (var entry in sheet.Narratives)
+                AddHistoryNarrative(doc, entry, regular, bold);
+        }
+
+        doc.Add(new Paragraph("- End of History -")
+            .SetFont(regular).SetFontSize(9).SetFontColor(Muted)
+            .SetTextAlignment(TextAlignment.CENTER).SetMarginTop(16).SetMarginBottom(6));
+
+        doc.Add(new Paragraph(
+                "Comparison of previously released results. This is an electronically generated report.")
+            .SetFont(italic).SetFontSize(8).SetFontColor(Muted)
+            .SetTextAlignment(TextAlignment.CENTER).SetMarginTop(20)
+            .SetBorderTop(new DashedBorder(Muted, 0.5f)).SetPaddingTop(8));
+
+        doc.Close();
+        return ms.ToArray();
+    }
+
+    private void AddHistoryPatientBlock(
+        Document doc,
+        ResultDeliveryController.DeliveryPatientDto patient,
+        HistorySheet sheet,
+        string printedBy,
+        PdfFont regular, PdfFont bold)
+    {
+        var table = new Table(UnitValue.CreatePercentArray(new float[] { 40, 30, 30 }))
+            .UseAllAvailableWidth().SetMarginTop(8);
+        table.SetBorder(Border.NO_BORDER);
+
+        Cell Col() => new Cell().SetBorder(Border.NO_BORDER).SetPadding(0).SetPaddingRight(8);
+
+        Paragraph Field(string label, string value) =>
+            new Paragraph()
+                .Add(new Text(label + " ").SetFont(regular).SetFontColor(Muted))
+                .Add(new Text(value).SetFont(bold).SetFontColor(Ink))
+                .SetFontSize(9).SetMarginBottom(2).SetMultipliedLeading(1.15f);
+
+        var c1 = Col();
+        c1.Add(Field("Patient Name:", patient.Name));
+        c1.Add(Field("Patient ID No:", patient.PatientCode));
+        c1.Add(Field("Test:", sheet.TestName));
+        table.AddCell(c1);
+
+        var c2 = Col();
+        c2.Add(Field("Age:", patient.Age.ToString()));
+        c2.Add(Field("Birthdate:", patient.DateOfBirth.ToString("MMM d, yyyy")));
+        c2.Add(Field("Gender:", string.IsNullOrWhiteSpace(patient.Gender) ? "—" : patient.Gender));
+        table.AddCell(c2);
+
+        // The span is stated so a reader knows what the sheet does and does not
+        // cover: it is a selection of dates, not necessarily every one on file.
+        var oldest = sheet.Columns.Count > 0 ? sheet.Columns[^1].Date : (DateTime?)null;
+        var newest = sheet.Columns.Count > 0 ? sheet.Columns[0].Date : (DateTime?)null;
+        var c3 = Col();
+        c3.Add(Field("Readings compared:", sheet.Columns.Count.ToString()));
+        c3.Add(Field("Covering:", oldest is null
+            ? "—"
+            : $"{oldest:MMM d, yyyy} to {newest:MMM d, yyyy}"));
+        c3.Add(Field("Printed:", DateTime.Now.ToString("MMM d, yyyy h:mm tt")));
+        if (!string.IsNullOrWhiteSpace(printedBy)) c3.Add(Field("Printed by:", printedBy));
+        table.AddCell(c3);
+
+        doc.Add(table);
+    }
+
+    /// <summary>One parameter's readings, newest first — the on-screen table in print.</summary>
+    private void AddHistoryParameter(
+        Document doc, HistoryParameterBlock block, PdfFont regular, PdfFont bold)
+    {
+        var heading = new Paragraph()
+            .Add(new Text(block.Name.ToUpperInvariant()).SetFont(bold).SetFontSize(10).SetFontColor(Rule));
+        if (!string.IsNullOrWhiteSpace(block.ReferenceRange))
+            heading.Add(new Text($"   Reference {block.ReferenceRange}"
+                                 + (string.IsNullOrWhiteSpace(block.Unit) ? "" : $" {block.Unit}"))
+                .SetFont(regular).SetFontSize(8.5f).SetFontColor(Muted));
+        doc.Add(heading.SetMarginTop(14).SetMarginBottom(2)
+            .SetBorderBottom(new SolidBorder(Rule, 1f)).SetPaddingBottom(3));
+
+        var table = new Table(UnitValue.CreatePercentArray(new float[] { 28, 20, 22, 16, 14 }))
+            .UseAllAvailableWidth();
+        table.SetBorder(Border.NO_BORDER);
+
+        foreach (var h in new[] { "DATE", "RESULT", "REF. RANGE", "STATUS", "CHANGE" })
+            table.AddHeaderCell(new Cell()
+                .Add(new Paragraph(h).SetFont(bold).SetFontSize(8.5f))
+                .SetBorder(Border.NO_BORDER)
+                .SetBorderBottom(new SolidBorder(Ink, 1f))
+                .SetPadding(3));
+
+        foreach (var cell in block.Cells)
+        {
+            var abnormal = IsAbnormal(cell.Flag);
+
+            // Kept together, or a page break lands between the date and its
+            // order number and the row reads as two.
+            var date = new Cell().SetBorder(Border.NO_BORDER).SetPadding(2).SetKeepTogether(true);
+            date.Add(new Paragraph(cell.Date.ToString("MMM d, yyyy"))
+                .SetFont(bold).SetFontSize(9).SetMultipliedLeading(1.1f));
+            date.Add(new Paragraph(cell.OrderCode)
+                .SetFont(regular).SetFontSize(7.5f).SetFontColor(Muted).SetMultipliedLeading(1.1f));
+            table.AddCell(date);
+
+            // The unit rides with the number, and only with a number: it says
+            // nothing about a reading that reads "Trace".
+            var value = new Paragraph().SetFontSize(9).SetMultipliedLeading(1.15f);
+            value.Add(new Text(string.IsNullOrWhiteSpace(cell.Value) ? "—" : cell.Value)
+                .SetFont(abnormal ? bold : regular)
+                .SetFontColor(abnormal ? Danger : Ink));
+            if (cell.IsNumeric && !string.IsNullOrWhiteSpace(block.Unit))
+                value.Add(new Text(" " + block.Unit).SetFont(regular).SetFontSize(8).SetFontColor(Muted));
+            table.AddCell(new Cell().Add(value).SetBorder(Border.NO_BORDER).SetPadding(2));
+
+            table.AddCell(RefCell(block.ReferenceRange, regular));
+
+            table.AddCell(new Cell()
+                .Add(new Paragraph(string.IsNullOrWhiteSpace(cell.Flag) ? "Recorded" : cell.Flag)
+                    .SetFont(abnormal ? bold : regular).SetFontSize(9)
+                    .SetFontColor(abnormal ? Danger : Ink).SetMultipliedLeading(1.15f))
+                .SetBorder(Border.NO_BORDER).SetPadding(2));
+
+            table.AddCell(Body(string.IsNullOrWhiteSpace(cell.Delta) ? "—" : cell.Delta, regular)
+                .SetFontColor(Muted));
+        }
+
+        doc.Add(table);
+    }
+
+    /// <summary>One write-up, for studies that are read rather than measured.</summary>
+    private void AddHistoryNarrative(
+        Document doc, HistoryNarrative entry, PdfFont regular, PdfFont bold)
+    {
+        var head = new Paragraph()
+            .Add(new Text(entry.Date.ToString("MMM d, yyyy")).SetFont(bold).SetFontSize(10).SetFontColor(Rule))
+            .Add(new Text("   " + entry.OrderCode).SetFont(regular).SetFontSize(8).SetFontColor(Muted))
+            .Add(new Text("   " + (entry.IsAbnormal ? "Abnormal" : "Normal"))
+                .SetFont(bold).SetFontSize(9)
+                .SetFontColor(entry.IsAbnormal ? Danger : Ink));
+        doc.Add(head.SetMarginTop(14).SetMarginBottom(2)
+            .SetBorderBottom(new SolidBorder(Rule, 1f)).SetPaddingBottom(3));
+
+        doc.Add(new Paragraph(string.IsNullOrWhiteSpace(entry.Findings)
+                ? "No findings were written up."
+                : entry.Findings)
+            .SetFont(regular).SetFontSize(9).SetMultipliedLeading(1.35f).SetMarginTop(5));
+
+        if (!string.IsNullOrWhiteSpace(entry.ResultedBy))
+            doc.Add(new Paragraph($"Read by {entry.ResultedBy}")
+                .SetFont(regular).SetFontSize(8).SetFontColor(Muted).SetMarginTop(3));
+    }
+
+    private static bool IsAbnormal(string? flag)
+    {
+        var f = (flag ?? "").Trim();
+        return f.Length > 0 && f is not ("N" or "Normal");
+    }
+
     /// <summary>▲ for a high value, ▼ for a low one; nothing when in range.</summary>
     private static (string Mark, bool Abnormal) FlagMark(string? flag)
     {
@@ -394,3 +616,26 @@ public class ResultSheetPdf
         }
     }
 }
+
+/// <summary>One test's past readings for one patient, laid out for print.</summary>
+public record HistorySheet(
+    string TestName, string TestCode, string CategoryName, string Department,
+    IReadOnlyList<HistoryColumn> Columns,
+    IReadOnlyList<HistoryParameterBlock> Parameters,
+    IReadOnlyList<HistoryNarrative> Narratives);
+
+/// <summary>One reading being compared, newest first.</summary>
+public record HistoryColumn(DateTime Date, string OrderCode);
+
+public record HistoryParameterBlock(
+    string Name, string Unit, string ReferenceRange, IReadOnlyList<HistoryCell> Cells);
+
+/// <summary>
+/// One parameter on one date. <paramref name="Delta"/> arrives pre-formatted
+/// so the printed change reads exactly as the screen does.
+/// </summary>
+public record HistoryCell(
+    DateTime Date, string OrderCode, string Value, string Flag, bool IsNumeric, string Delta);
+
+public record HistoryNarrative(
+    DateTime Date, string OrderCode, bool IsAbnormal, string Findings, string ResultedBy);

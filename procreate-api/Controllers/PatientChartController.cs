@@ -1,8 +1,12 @@
+using System.Globalization;
 using System.Text.Json;
 using ProCreateApi.Data;
 using ProCreateApi.Models;
+using ProCreateApi.Services.Clinic;
+using ProCreateApi.Services.Pdf;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using QRCoder;
 
 namespace ProCreateApi.Controllers;
 
@@ -52,7 +56,15 @@ public class PatientChartController : ControllerBase
     }
 
     private readonly AppDbContext _db;
-    public PatientChartController(AppDbContext db) => _db = db;
+    private readonly ClinicSettings _clinic;
+    private readonly ResultSheetPdf _pdf;
+
+    public PatientChartController(AppDbContext db, ClinicSettings clinic, ResultSheetPdf pdf)
+    {
+        _db = db;
+        _clinic = clinic;
+        _pdf = pdf;
+    }
 
     // ----------------------------------------------------------
     // The whole chart in one call
@@ -123,6 +135,9 @@ public class PatientChartController : ControllerBase
         var labHistory = orders.Select(o => new
         {
             o.Id,
+            // The test behind the row, so the chart can ask for every other
+            // time this same test was run (see GetLabHistory below).
+            o.LabTestId,
             orderCode = LabOrderCode(o),
             department = o.LabTest.Category.Department,
             categoryName = o.LabTest.Category.Name,
@@ -176,6 +191,267 @@ public class PatientChartController : ControllerBase
             labHistory
         });
     }
+
+    // ----------------------------------------------------------
+    // One test, every time it has been run for this patient
+    // ----------------------------------------------------------
+
+    /// <summary>
+    /// Every past reading of a single diagnostic test for a single patient,
+    /// newest first, so the chart can put runs of the same test side by side.
+    ///
+    /// Both halves of the key are in the route and both are applied to the
+    /// query, so one request can only ever reach one patient's runs of one
+    /// test — there is nothing the client can widen. Nothing about the patient
+    /// is projected either: whoever is asking already has the chart open, and
+    /// the comparison only needs the readings.
+    ///
+    /// Only orders that have actually been read come back. A pending, awaited
+    /// or cancelled order has no reading to compare, and offering its date
+    /// would be offering a column that can never be filled.
+    /// </summary>
+    [HttpGet("labs/{labTestId:int}/history")]
+    public async Task<IActionResult> GetLabHistory(int patientId, int labTestId)
+    {
+        if (!await PatientExists(patientId)) return NotFound(new { message = "Patient not found." });
+
+        var history = await LoadHistoryAsync(patientId, labTestId);
+        if (history is null) return NotFound(new { message = "Test not found." });
+
+        var (test, parameters, entries) = history.Value;
+
+        return Ok(new
+        {
+            testId = test.Id,
+            testCode = test.Code,
+            testName = test.Name,
+            department = test.Category.Department,
+            categoryName = test.Category.Name,
+            specimen = test.Specimen,
+            // A study with no parameters is written up in prose, not measured,
+            // so it is compared as text rather than as a column of numbers.
+            resultKind = parameters.Count > 0 ? "parameters" : "narrative",
+            parameters = parameters.Select(p => new
+            {
+                id = p.Id,
+                name = p.Name,
+                unit = p.Unit,
+                referenceRange = ReferenceRangeText(p)
+            }),
+            entries = entries.Select(e => new
+            {
+                e.OrderId,
+                e.OrderCode,
+                e.VisitCode,
+                resultDate = e.ResultDate,
+                e.Status,
+                stage = StageFor(e.Status),
+                e.IsAbnormal,
+                e.ResultedBy,
+                e.NarrativeFindings,
+                values = e.Values.Select(v => new
+                {
+                    v.ParameterId,
+                    v.ParameterName,
+                    v.Unit,
+                    v.ReferenceRange,
+                    v.Value,
+                    v.Flag,
+                    v.NumericValue,
+                    v.Remarks
+                })
+            })
+        });
+    }
+
+    /// <summary>
+    /// The same comparison as a printable PDF, on the clinic letterhead, so it
+    /// can be handed over, filed, or saved as a PDF from the print dialog.
+    ///
+    /// <paramref name="orderIds"/> narrows it to the dates the reader actually
+    /// ticked; left out, every reading on file is printed. The ids are matched
+    /// against this patient's readings of this test rather than fetched on
+    /// their own, so an id belonging to someone else simply finds nothing.
+    /// </summary>
+    [HttpGet("labs/{labTestId:int}/history/pdf")]
+    public async Task<IActionResult> GetLabHistoryPdf(
+        int patientId, int labTestId, [FromQuery] string? orderIds)
+    {
+        var patient = await _db.Patients.FirstOrDefaultAsync(p => p.Id == patientId);
+        if (patient is null) return NotFound(new { message = "Patient not found." });
+
+        var history = await LoadHistoryAsync(patientId, labTestId);
+        if (history is null) return NotFound(new { message = "Test not found." });
+
+        var (test, parameters, entries) = history.Value;
+
+        var wanted = (orderIds ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => int.TryParse(s, out var id) ? id : 0)
+            .Where(id => id > 0)
+            .ToHashSet();
+        if (wanted.Count > 0)
+            entries = entries.Where(e => wanted.Contains(e.OrderId)).ToList();
+
+        var patientDto = new ResultDeliveryController.DeliveryPatientDto(
+            patient.Id, patient.PatientCode, FullName(patient), patient.Gender,
+            patient.DateOfBirth, LabController.AgeOn(patient.DateOfBirth, DateTime.Today),
+            patient.Email, patient.ContactNumber);
+
+        var columns = entries
+            .Select(e => new HistoryColumn(e.ResultDate, e.OrderCode))
+            .ToList();
+
+        // Each parameter's readings, in the order the entries already carry
+        // (newest first), with the change measured against the next-older one
+        // being printed. Mirrors what the sheet on screen shows; see
+        // lab-history.ts, which applies the same rule to the same data.
+        var blocks = parameters.Select(p =>
+        {
+            var cells = new List<HistoryCell>();
+            var readings = entries
+                .Select(e => (Entry: e, Value: e.Values.First(v => v.ParameterId == p.Id)))
+                .ToList();
+
+            for (var i = 0; i < readings.Count; i++)
+            {
+                var (entry, value) = readings[i];
+                var older = i + 1 < readings.Count ? readings[i + 1].Value.NumericValue : null;
+                var delta = value.NumericValue is { } now && older is { } before
+                    ? FormatDelta(now - before)
+                    : string.Empty;
+
+                cells.Add(new HistoryCell(
+                    entry.ResultDate, entry.OrderCode, value.Value, value.Flag,
+                    value.NumericValue is not null, delta));
+            }
+
+            return new HistoryParameterBlock(p.Name, p.Unit, ReferenceRangeText(p), cells);
+        }).ToList();
+
+        var narratives = entries
+            .Select(e => new HistoryNarrative(
+                e.ResultDate, e.OrderCode, e.IsAbnormal, e.NarrativeFindings, e.ResultedBy))
+            .ToList();
+
+        var sheet = new HistorySheet(
+            test.Name, test.Code, test.Category.Name, test.Category.Department,
+            columns, blocks, narratives);
+
+        byte[]? qrPng = null;
+        if (!string.IsNullOrWhiteSpace(patient.PatientCode))
+        {
+            using var generator = new QRCodeGenerator();
+            using var data = generator.CreateQrCode(patient.PatientCode, QRCodeGenerator.ECCLevel.M);
+            qrPng = new PngByteQRCode(data).GetGraphic(20);
+        }
+
+        var pdf = _pdf.BuildHistory(_clinic, patientDto, sheet, User.Identity?.Name ?? string.Empty, qrPng);
+        return File(pdf, "application/pdf",
+            $"Pro-Create {test.Name} History - {patient.PatientCode}.pdf");
+    }
+
+    /// <summary>
+    /// One patient's read orders of one test, newest first, with every
+    /// parameter resolved. Shared by the JSON view and the printed one so the
+    /// two can never disagree about what the history is.
+    /// </summary>
+    private async Task<(LabTest Test, List<TestParameter> Parameters, List<HistoryEntry> Entries)?>
+        LoadHistoryAsync(int patientId, int labTestId)
+    {
+        var test = await _db.LabTests
+            .Include(t => t.Category)
+            .Include(t => t.Parameters)
+            .FirstOrDefaultAsync(t => t.Id == labTestId);
+        if (test is null) return null;
+
+        var orders = await _db.LabOrders
+            .Include(o => o.Visit)
+            .Include(o => o.LabTest).ThenInclude(t => t.Category)
+            .Include(o => o.Results)
+            .Where(o => o.Visit.PatientId == patientId
+                        && o.LabTestId == labTestId
+                        && ReadStatuses.Contains(o.Status))
+            .ToListAsync();
+
+        var parameters = test.Parameters.OrderBy(p => p.Id).ToList();
+
+        // Sorted on the reading date rather than the id, because that is the
+        // date the rows show and the one a clinician reads the trend by.
+        var entries = orders
+            .Select(o => new HistoryEntry(
+                o.Id,
+                LabOrderCode(o),
+                o.Visit.VisitCode,
+                o.ReleasedAt ?? o.ProcessedAt ?? o.Visit.VisitDate,
+                o.Status,
+                o.IsAbnormal,
+                o.ResultedBy,
+                o.NarrativeFindings,
+                parameters.Select(p =>
+                {
+                    var reading = o.Results.FirstOrDefault(r => r.TestParameterId == p.Id);
+                    return new HistoryValue(
+                        p.Id, p.Name, p.Unit, ReferenceRangeText(p),
+                        reading?.Value ?? string.Empty,
+                        // Blank rather than "Normal" where nothing was entered:
+                        // an empty cell has no status to report.
+                        string.IsNullOrWhiteSpace(reading?.Value) ? string.Empty : reading!.Flag,
+                        ParseNumber(reading?.Value),
+                        reading?.Remarks ?? string.Empty);
+                }).ToList()))
+            .OrderByDescending(e => e.ResultDate)
+            .ThenByDescending(e => e.OrderId)
+            .ToList();
+
+        return (test, parameters, entries);
+    }
+
+    private record HistoryEntry(
+        int OrderId, string OrderCode, string VisitCode, DateTime ResultDate,
+        string Status, bool IsAbnormal, string ResultedBy, string NarrativeFindings,
+        List<HistoryValue> Values);
+
+    private record HistoryValue(
+        int ParameterId, string ParameterName, string Unit, string ReferenceRange,
+        string Value, string Flag, decimal? NumericValue, string Remarks);
+
+    /// <summary>Signed, and no finer than the readings themselves are reported.</summary>
+    private static string FormatDelta(decimal change)
+    {
+        var rounded = Math.Round(change, 2);
+        if (rounded == 0) return "no change";
+        var text = rounded.ToString("0.##", CultureInfo.InvariantCulture);
+        return rounded > 0 ? "+" + text : text;
+    }
+
+    /// <summary>Statuses that mean a reading exists. Ordered and collected do not.</summary>
+    private static readonly string[] ReadStatuses = { "Resulted", "Released" };
+
+    /// <summary>
+    /// The range as a comparison row should read it: the stored text where the
+    /// catalogue has it, otherwise built from whichever bound is set.
+    /// </summary>
+    private static string ReferenceRangeText(TestParameter p)
+    {
+        if (!string.IsNullOrWhiteSpace(p.ReferenceRange)) return p.ReferenceRange;
+        var hasMin = !string.IsNullOrWhiteSpace(p.NormalMin);
+        var hasMax = !string.IsNullOrWhiteSpace(p.NormalMax);
+        if (hasMin && hasMax) return $"{p.NormalMin}-{p.NormalMax}";
+        if (hasMin) return $"≥ {p.NormalMin}";
+        if (hasMax) return $"≤ {p.NormalMax}";
+        return string.Empty;
+    }
+
+    /// <summary>
+    /// A reading only trends if it is a number. "Trace", "Not detected" and
+    /// "Reactive" come back as null so the client shows them as written rather
+    /// than inventing a difference between them.
+    /// </summary>
+    private static decimal? ParseNumber(string? value) =>
+        decimal.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : null;
 
     // ----------------------------------------------------------
     // SOAP consultation notes - one row per note, appended/edited
