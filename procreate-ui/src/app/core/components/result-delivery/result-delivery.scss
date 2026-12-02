@@ -304,17 +304,21 @@ $rx-danger: #a71d2a;
   }
 
   // ---- Letterhead ----
+  // Wordmark, contact lines, QR on one row. The contact column takes the slack
+  // between the two fixed ends and ranges its text right, so it finishes just
+  // short of the QR however long the clinic's details are.
   &__head {
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
+    align-items: center;
     gap: 16px;
   }
 
   &__logo {
+    flex: 0 0 auto;
     max-width: 340px;
-    width: 70%;
+    width: 48%;
     height: auto;
+    align-self: flex-start;
   }
 
   &__qr {
@@ -337,8 +341,9 @@ $rx-danger: #a71d2a;
   }
 
   &__contact {
-    text-align: center;
-    margin-top: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: right;
     font-size: 13px;
     color: $rx-ink;
     line-height: 1.5;

@@ -88,10 +88,17 @@ public class ResultSheetPdf
         return ms.ToArray();
     }
 
+    /// <summary>
+    /// The clinic's own letterhead: wordmark on the left, the licence and
+    /// contact lines ranged right beside it, and the patient QR at the far
+    /// right — the arrangement on the printed stationery this sheet stands in
+    /// for. The three sit on one row rather than the contact lines running
+    /// centred underneath, which left the head looking nothing like the paper.
+    /// </summary>
     private void AddLetterhead(
         Document doc, ClinicSettings clinic, PdfFont regular, PdfFont bold, byte[]? qrPng)
     {
-        var header = new Table(UnitValue.CreatePercentArray(new float[] { 72, 28 }))
+        var header = new Table(UnitValue.CreatePercentArray(new float[] { 50, 33, 17 }))
             .UseAllAvailableWidth();
         header.SetBorder(Border.NO_BORDER);
 
@@ -100,7 +107,7 @@ public class ResultSheetPdf
         if (File.Exists(logoPath))
         {
             var logo = new Image(ImageDataFactory.Create(logoPath));
-            logo.SetWidth(UnitValue.CreatePercentValue(78));
+            logo.SetWidth(UnitValue.CreatePercentValue(96));
             logoCell.Add(logo);
         }
         else
@@ -109,8 +116,24 @@ public class ResultSheetPdf
         }
         header.AddCell(logoCell);
 
+        // Set against the middle of the wordmark, as on the stationery, rather
+        // than hanging from the top of the row.
+        var contactCell = new Cell().SetBorder(Border.NO_BORDER).SetPadding(0)
+            .SetTextAlignment(TextAlignment.RIGHT)
+            .SetVerticalAlignment(VerticalAlignment.MIDDLE);
+        var contact = new List<string>();
+        if (!string.IsNullOrWhiteSpace(clinic.DohLicenseNumber)) contact.Add($"DOH License No. {clinic.DohLicenseNumber}");
+        if (!string.IsNullOrWhiteSpace(clinic.MobileNumber)) contact.Add($"Mobile No. {clinic.MobileNumber}");
+        if (!string.IsNullOrWhiteSpace(clinic.Email)) contact.Add($"E-Mail Add. {clinic.Email}");
+        if (contact.Count > 0)
+            contactCell.Add(new Paragraph(string.Join("\n", contact))
+                .SetFont(regular).SetFontSize(9).SetFontColor(Ink)
+                .SetMultipliedLeading(1.35f).SetMarginRight(10));
+        header.AddCell(contactCell);
+
         var qrCell = new Cell().SetBorder(Border.NO_BORDER)
-            .SetTextAlignment(TextAlignment.RIGHT).SetPadding(0);
+            .SetTextAlignment(TextAlignment.RIGHT).SetPadding(0)
+            .SetVerticalAlignment(VerticalAlignment.MIDDLE);
         if (qrPng is { Length: > 0 })
         {
             var qr = new Image(ImageDataFactory.Create(qrPng));
@@ -118,16 +141,8 @@ public class ResultSheetPdf
             qrCell.Add(qr);
         }
         header.AddCell(qrCell);
-        doc.Add(header);
 
-        var contact = new List<string>();
-        if (!string.IsNullOrWhiteSpace(clinic.DohLicenseNumber)) contact.Add($"DOH License No. {clinic.DohLicenseNumber}");
-        if (!string.IsNullOrWhiteSpace(clinic.MobileNumber)) contact.Add($"Mobile No. {clinic.MobileNumber}");
-        if (!string.IsNullOrWhiteSpace(clinic.Email)) contact.Add($"E-Mail Add. {clinic.Email}");
-        if (contact.Count > 0)
-            doc.Add(new Paragraph(string.Join("\n", contact))
-                .SetFont(regular).SetFontSize(9).SetFontColor(Ink)
-                .SetTextAlignment(TextAlignment.CENTER).SetMarginTop(6).SetMultipliedLeading(1.3f));
+        doc.Add(header);
     }
 
     private static void AddRule(Document doc)

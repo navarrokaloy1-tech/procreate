@@ -249,19 +249,22 @@
   <div class="rx">
     <img class="rx__watermark" src="assets/images/logo.png" alt="" aria-hidden="true" />
 
+    <!-- Wordmark, then the licence and contact lines ranged right beside it,
+         then the patient QR — the arrangement on the clinic's own stationery. -->
     <header class="rx__head">
       <img class="rx__logo" src="assets/images/cropped-Pro-create-logo.webp" [alt]="pkg.clinic.name" />
+
+      <div class="rx__contact">
+        <span *ngIf="pkg.clinic.dohLicenseNumber">DOH License No. {{ pkg.clinic.dohLicenseNumber }}</span>
+        <span *ngIf="pkg.clinic.mobileNumber">Mobile No. {{ pkg.clinic.mobileNumber }}</span>
+        <span *ngIf="pkg.clinic.email">E-Mail Add. {{ pkg.clinic.email }}</span>
+      </div>
+
       <div class="rx__qr" *ngIf="qrDataUrl">
         <img [src]="qrDataUrl" alt="Patient QR code" />
         <span *ngIf="pkg.clinic.website">{{ pkg.clinic.website }}</span>
       </div>
     </header>
-
-    <div class="rx__contact">
-      <span *ngIf="pkg.clinic.dohLicenseNumber">DOH License No. {{ pkg.clinic.dohLicenseNumber }}</span>
-      <span *ngIf="pkg.clinic.mobileNumber">Mobile No. {{ pkg.clinic.mobileNumber }}</span>
-      <span *ngIf="pkg.clinic.email">E-Mail Add. {{ pkg.clinic.email }}</span>
-    </div>
 
     <div class="rx__rule"></div>
 
