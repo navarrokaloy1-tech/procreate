@@ -1,4 +1,4 @@
-// Hero, detail grid, info cards, metric grid, file rows, pills and the modal
+﻿// Hero, detail grid, info cards, metric grid, file rows, pills and the modal
 // sheet all come from the shared console pattern layer in styles.scss.
 
 .page-hero__meta {
@@ -140,6 +140,14 @@
   & + & { border-top: 1px solid var(--border-color); }
 
   &:hover .lab-row__name { color: var(--primary-dark); }
+
+  // A booked procedure leads nowhere until the work is taken in, so the row
+  // does not pretend to be a link.
+  &--booked {
+    cursor: default;
+
+    &:hover .lab-row__name { color: inherit; }
+  }
 
   &__body { flex: 1 1 auto; min-width: 0; }
 

@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+﻿import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiService } from '../../../../core/services/api';
 import { ChartPatient } from '../../../../core/components/patient-summary/patient-summary';
@@ -70,7 +70,14 @@ export interface ResultDocument {
 
 export interface LabHistoryEntry {
   id: number;
-  /** The test behind the row — the key the history sheet compares by. */
+  /**
+   * Which record this row is: an `order` the laboratory has taken in, or an
+   * `appointment` still only booked. A booking has no result to open and may
+   * have no test behind it, so the row offers less.
+   */
+  source: 'order' | 'appointment';
+  /** The test behind the row — the key the history sheet compares by. 0 when a
+   * booking names a whole service line rather than one test. */
   labTestId: number;
   orderCode: string;
   department: string;
@@ -367,6 +374,9 @@ export class PatientDetailComponent implements OnInit {
   }
 
   openOrder(entry: LabHistoryEntry): void {
+    // A booking has no order behind it yet, so there is nothing to open; the
+    // row is there to say the procedure is coming, not to be followed.
+    if (entry.source !== 'order') return;
     this.router.navigate(['/app/lab-results', entry.id]);
   }
 
@@ -877,6 +887,10 @@ export class PatientDetailComponent implements OnInit {
       case 'In Progress':
         return 'pill pill--info';
       case 'For Reading':
+        return 'pill pill--primary';
+      // A procedure that has been performed but whose reading is not filed:
+      // further along than In Progress, and short of a result.
+      case 'Awaiting Result':
         return 'pill pill--primary';
       case 'Completed':
         return 'pill pill--success';

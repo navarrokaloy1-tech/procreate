@@ -1,4 +1,4 @@
-<section class="page-hero page-hero--compact">
+﻿<section class="page-hero page-hero--compact">
   <div class="page-hero__row">
     <div class="page-hero__title-group">
       <button type="button" class="page-hero__back" (click)="back()" aria-label="Back to Patients">
@@ -98,13 +98,24 @@
       </div>
 
       <div class="info-card__body" *ngIf="labHistory.length > 0; else noLabs">
-        <div class="lab-row" *ngFor="let entry of pagedLabHistory" (click)="openOrder(entry)">
+        <div
+          class="lab-row"
+          *ngFor="let entry of pagedLabHistory"
+          [class.lab-row--booked]="entry.source === 'appointment'"
+          (click)="openOrder(entry)"
+        >
           <span class="icon-square icon-square--sm">
             <app-icon [name]="departmentIcon(entry.department)" [size]="16"></app-icon>
           </span>
           <span class="lab-row__body">
             <span class="lab-row__head">
               <span [class]="stagePill(entry.stage)">{{ entry.stage }}</span>
+              <!-- Scheduled, not yet taken in by the laboratory: said plainly,
+                   so nobody reads the row as a result that has gone missing. -->
+              <span class="pill" *ngIf="entry.source === 'appointment'">
+                <app-icon name="calendar" [size]="13"></app-icon>
+                Booked
+              </span>
               <span class="lab-row__date">
                 <app-icon name="calendar" [size]="12"></app-icon>
                 {{ entry.resultDate | date: 'MMM d, y' }}
@@ -121,8 +132,10 @@
             </span>
           </span>
           <span class="table-actions">
-            <!-- Every other time this same test was run for this patient. -->
+            <!-- Every other time this same test was run for this patient. A
+                 booking against a whole service line has no test to look up. -->
             <button
+              *ngIf="entry.labTestId > 0"
               type="button"
               class="btn btn-sm btn-secondary lab-row__history"
               (click)="$event.stopPropagation(); openLabHistory(entry)"
@@ -132,6 +145,7 @@
               History
             </button>
             <button
+              *ngIf="entry.source === 'order'"
               type="button"
               class="table-actions__btn"
               (click)="$event.stopPropagation(); openOrder(entry)"

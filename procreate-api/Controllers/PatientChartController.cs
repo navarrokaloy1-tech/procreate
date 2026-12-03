@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.Json;
 using ProCreateApi.Data;
 using ProCreateApi.Models;
@@ -132,23 +132,35 @@ public class PatientChartController : ControllerBase
             .Select(SoapNotePayload)
             .ToList();
 
-        var labHistory = orders.Select(o => new
-        {
-            o.Id,
-            // The test behind the row, so the chart can ask for every other
-            // time this same test was run (see GetLabHistory below).
-            o.LabTestId,
-            orderCode = LabOrderCode(o),
-            department = o.LabTest.Category.Department,
-            categoryName = o.LabTest.Category.Name,
-            testName = o.LabTest.Name,
-            o.Status,
-            stage = StageFor(o.Status),
-            o.IsAbnormal,
-            resultKind = o.LabTest.Parameters.Count > 0 ? "parameters" : "narrative",
-            resultDate = o.ReleasedAt ?? o.ProcessedAt ?? o.Visit.VisitDate,
-            visitCode = o.Visit.VisitCode
-        });
+        // Two kinds of record make up a patient's diagnostic history: orders,
+        // which are work the laboratory has taken in, and bookings, which are
+        // work the schedule has promised. The card has only ever listed the
+        // first, so a procedure booked on the Appointments board was nowhere to
+        // be found here. Both are listed now, newest first, with an order ahead
+        // of a booking made the same day — see BookedProcedureRows for which
+        // bookings belong here at all.
+        var labHistory = orders
+            .Select(o => new LabHistoryRow(
+                o.Id,
+                "order",
+                // The test behind the row, so the chart can ask for every other
+                // time this same test was run (see GetLabHistory below).
+                o.LabTestId,
+                LabOrderCode(o),
+                o.LabTest.Category.Department,
+                o.LabTest.Category.Name,
+                o.LabTest.Name,
+                o.Status,
+                StageFor(o.Status),
+                o.IsAbnormal,
+                o.LabTest.Parameters.Count > 0 ? "parameters" : "narrative",
+                o.ReleasedAt ?? o.ProcessedAt ?? o.Visit.VisitDate,
+                o.Visit.VisitCode))
+            .Concat(await BookedProcedureRows(patientId, orders))
+            .OrderByDescending(r => r.ResultDate)
+            .ThenByDescending(r => r.Source)
+            .ThenByDescending(r => r.Id)
+            .ToList();
 
         return Ok(new
         {
@@ -883,6 +895,167 @@ public class PatientChartController : ControllerBase
     private static string FullAddress(Patient p) =>
         string.Join(", ", new[] { p.Address, p.City, p.Province, p.Region, p.ZipCode }
             .Where(part => !string.IsNullOrWhiteSpace(part)));
+
+    /// <summary>
+    /// One row of the chart's diagnostic history. An order and a booking are
+    /// different records with different keys, so both are flattened onto this
+    /// shape before the card is built; <c>Source</c> is what tells them apart
+    /// on the client, which may not offer a booking the things only an order
+    /// has — a result to open, a reading to compare.
+    /// </summary>
+    private record LabHistoryRow(
+        int Id, string Source, int LabTestId, string OrderCode, string Department,
+        string CategoryName, string TestName, string Status, string Stage,
+        bool IsAbnormal, string ResultKind, DateTime ResultDate, string VisitCode);
+
+    /// <summary>Bookings that will not be performed, so leave no diagnostic trail.</summary>
+    private static readonly HashSet<string> DroppedBookingStatuses =
+        new(StringComparer.OrdinalIgnoreCase) { "Cancelled", "NoShow" };
+
+    /// <summary>
+    /// This patient's booked diagnostic procedures, as chart rows.
+    ///
+    /// Nothing in the schedule writes to LabOrders — an appointment is a
+    /// booking, and the chart was reading orders only, which is why a procedure
+    /// booked on the Appointments board never appeared. The fix is to read the
+    /// bookings here rather than to have booking place orders: an order placed
+    /// at booking time would put unperformed work on the laboratory console,
+    /// and would duplicate the moment the desk ordered the test properly.
+    ///
+    /// Which bookings qualify follows the catalogue rather than a list of
+    /// names. A service is diagnostic when it names a test the clinic runs, or
+    /// names a service line that is ordered rather than only billed — the
+    /// Procedures board books plain "Ultrasound" that way. A consultation, an
+    /// IUI, a certificate: none of those is a diagnostic record, and none of
+    /// them appears.
+    /// </summary>
+    private async Task<List<LabHistoryRow>> BookedProcedureRows(int patientId, List<LabOrder> orders)
+    {
+        var bookings = await _db.Appointments
+            .Where(a => a.PatientId == patientId && !a.IsArchived)
+            .ToListAsync();
+
+        if (bookings.Count == 0) return new List<LabHistoryRow>();
+
+        var catalogue = await _db.LabTests
+            .Select(t => new
+            {
+                t.Id,
+                t.Name,
+                t.Category.Department,
+                CategoryName = t.Category.Name,
+                HasParameters = t.Parameters.Count > 0
+            })
+            .ToListAsync();
+
+        // Two tests may share a name across categories; the first is as good a
+        // match as the catalogue can offer for a free-text service.
+        var byTestName = catalogue
+            .GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var candidates = new List<BookedProcedure>();
+
+        foreach (var booking in bookings)
+        {
+            if (DroppedBookingStatuses.Contains(booking.Status)) continue;
+
+            var service = booking.Service?.Trim() ?? string.Empty;
+            if (service.Length == 0) continue;
+
+            int labTestId;
+            string department, categoryName, testName, resultKind;
+
+            if (byTestName.TryGetValue(service, out var test))
+            {
+                labTestId = test.Id;
+                department = test.Department;
+                categoryName = test.CategoryName;
+                testName = test.Name;
+                resultKind = test.HasParameters ? "parameters" : "narrative";
+            }
+            else if (ServiceCategories.DepartmentByCategory.TryGetValue(service, out var line))
+            {
+                // Booked against a whole service line rather than a named test:
+                // which study it turns out to be is settled on the day.
+                labTestId = 0;
+                department = line;
+                categoryName = service;
+                testName = service;
+                resultKind = "narrative";
+            }
+            else
+            {
+                continue;
+            }
+
+            candidates.Add(new BookedProcedure(booking, labTestId, department, new LabHistoryRow(
+                booking.Id,
+                "appointment",
+                labTestId,
+                booking.AppointmentCode,
+                department,
+                categoryName,
+                testName,
+                booking.Status,
+                BookingStage(booking.Status),
+                false,
+                resultKind,
+                booking.ScheduledAt,
+                string.Empty)));
+        }
+
+        // A booking only stands in until the work is actually taken in. Each is
+        // paired with the first order for the same work placed on or after the
+        // day it was booked for, and an order can only answer for one booking —
+        // so a repeat booking still shows, while the one already carried out
+        // drops away rather than sitting in the chart beside its own result.
+        var fulfilled = new HashSet<int>();
+        var claimed = new HashSet<int>();
+
+        foreach (var candidate in candidates.OrderBy(c => c.Booking.ScheduledAt))
+        {
+            var day = candidate.Booking.ScheduledAt.Date;
+            var match = orders
+                .Where(o =>
+                    o.CancelledAt == null &&
+                    !claimed.Contains(o.Id) &&
+                    o.Visit.VisitDate.Date >= day &&
+                    (candidate.LabTestId > 0
+                        ? o.LabTestId == candidate.LabTestId
+                        : o.LabTest.Category.Department == candidate.Department))
+                .OrderBy(o => o.Visit.VisitDate)
+                .ThenBy(o => o.Id)
+                .FirstOrDefault();
+
+            if (match is null) continue;
+
+            claimed.Add(match.Id);
+            fulfilled.Add(candidate.Booking.Id);
+        }
+
+        return candidates
+            .Where(c => !fulfilled.Contains(c.Booking.Id))
+            .Select(c => c.Row)
+            .ToList();
+    }
+
+    /// <summary>A booking that resolved to diagnostic work, with the key it is matched on.</summary>
+    private record BookedProcedure(
+        Appointment Booking, int LabTestId, string Department, LabHistoryRow Row);
+
+    /// <summary>
+    /// Where a booking stands as a diagnostic record, which is not where it
+    /// stands as an appointment. A procedure the desk has marked done still has
+    /// no reading filed, so it never reports "Completed" here: the chart would
+    /// be claiming a result nobody encoded.
+    /// </summary>
+    private static string BookingStage(string status) => status switch
+    {
+        "CheckedIn" or "InProgress" => "In Progress",
+        "Completed" => "Awaiting Result",
+        _ => "Pending"
+    };
 
     private static string StageFor(string status) => status switch
     {
