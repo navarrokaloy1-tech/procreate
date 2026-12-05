@@ -4,11 +4,20 @@ import { LoginComponent } from './core/pages/login/login';
 import { SsoCallbackComponent } from './core/pages/sso-callback/sso-callback';
 import { LayoutComponent } from './core/components/layout/layout';
 import { AuthGuard } from './core/guards/auth-guard';
+import { PasswordChangeGuard } from './core/guards/password-change-guard';
+import { ChangePasswordComponent } from './core/pages/change-password/change-password';
 
 const routes: Routes = [
   {
     path: 'login',
     component: LoginComponent
+  },
+  {
+    // Outside /app on purpose: an account still on its temporary password has
+    // no console to show this in, and the page is the one thing it may reach.
+    path: 'change-password',
+    component: ChangePasswordComponent,
+    canActivate: [PasswordChangeGuard]
   },
   {
     // Where the identity provider returns the browser. Outside both the

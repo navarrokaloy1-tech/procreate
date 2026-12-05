@@ -178,6 +178,10 @@ export class PortalHomeComponent implements OnInit {
     window.open(this.documentUrl(documentId), '_blank');
   }
 
+  changePassword(): void {
+    this.router.navigate(['/portal/change-password']);
+  }
+
   signOut(): void {
     this.auth.logout();
   }

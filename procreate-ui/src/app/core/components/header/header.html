@@ -84,6 +84,10 @@
           <small>{{ user.role }}</small>
         </div>
         <div class="menu-panel__divider"></div>
+        <button type="button" class="menu-panel__item" (click)="changePassword()">
+          <app-icon name="key" [size]="16"></app-icon>
+          <span>Change password</span>
+        </button>
         <button type="button" class="menu-panel__item" (click)="logout()">
           <app-icon name="logout" [size]="16"></app-icon>
           <span>Logout</span>

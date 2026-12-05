@@ -1401,6 +1401,9 @@ public static class AuditEntities
 {
     public const string SoapNote = "SoapNote";
     public const string Patient = "Patient";
+
+    /// <summary>A staff login account — who changed their own password.</summary>
+    public const string UserAccount = "User";
     public const string DoctorDayOff = "DoctorDayOff";
     public const string LabOrderImage = "LabOrderImage";
 }

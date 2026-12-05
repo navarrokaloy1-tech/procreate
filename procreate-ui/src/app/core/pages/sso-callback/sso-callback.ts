@@ -53,7 +53,7 @@ export class SsoCallbackComponent implements OnInit {
         this.auth.adopt(session);
         // Replaced rather than pushed: the ticket is spent, so going back to
         // this URL would only produce an error.
-        this.router.navigate([this.landingRoute()], { replaceUrl: true });
+        this.router.navigate([this.auth.nextRoute], { replaceUrl: true });
         this.cdr.markForCheck();
       },
       error: (err) => {
@@ -65,11 +65,5 @@ export class SsoCallbackComponent implements OnInit {
 
   get signInRoute(): string {
     return this.audience === 'patient' ? '/portal/login' : '/login';
-  }
-
-  /** Cashiers land on Patient Orders; everyone else on the dashboard. */
-  private landingRoute(): string {
-    if (this.auth.isPatient) return '/portal';
-    return this.auth.currentUser?.role === 'Cashier' ? '/app/cashier' : '/app/dashboard';
   }
 }

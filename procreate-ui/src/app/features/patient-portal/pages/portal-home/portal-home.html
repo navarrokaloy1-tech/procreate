@@ -6,6 +6,10 @@
       alt="Pro-Create Fertility and OB-GYN Clinic"
     />
     <span class="portal__spacer"></span>
+    <button type="button" class="portal__signout" (click)="changePassword()">
+      <app-icon name="key" [size]="16"></app-icon>
+      Change password
+    </button>
     <button type="button" class="portal__signout" (click)="signOut()">
       <app-icon name="logout" [size]="16"></app-icon>
       Sign out

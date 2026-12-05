@@ -141,8 +141,10 @@ public class PatientsController : ControllerBase
 
         if (!string.IsNullOrEmpty(request.Password))
         {
-            if (request.Password.Length < 8)
-                return BadRequest(new { message = "Choose a password of at least 8 characters." });
+            // The same rule the change-password routes apply, so a password
+            // accepted at sign-up is one the patient can go on using.
+            if (PasswordPolicy.Validate(request.Password) is string complaint)
+                return BadRequest(new { message = complaint });
 
             if (string.IsNullOrWhiteSpace(patient.Email) && string.IsNullOrWhiteSpace(patient.ContactNumber))
                 return BadRequest(new { message = "An email address or mobile number is needed to sign in with." });

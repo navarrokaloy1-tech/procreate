@@ -27,6 +27,12 @@ export interface AuthUser {
    * role decides the nav.
    */
   features?: string[] | null;
+  /**
+   * True while the account is still on the temporary password an
+   * administrator issued. Staff sessions only; it goes false the moment they
+   * choose their own. Absent on a patient session, which never has one.
+   */
+  mustChangePassword?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -79,6 +85,65 @@ export class AuthService {
 
   get isPatient(): boolean {
     return this.currentUser?.role === 'Patient';
+  }
+
+  /**
+   * True while an administrator's temporary password is still in force. The
+   * guard reads this on every navigation, so it has to be answered from the
+   * stored session rather than by asking the API again.
+   */
+  get mustChangePassword(): boolean {
+    return this.currentUser?.mustChangePassword === true;
+  }
+
+  /**
+   * Where a session belongs once it is ready to work: cashiers open on the
+   * orders desk, patients on the portal, everyone else on the dashboard.
+   * Answered in one place so sign-in, single sign-on and the password change
+   * cannot each decide differently.
+   */
+  get landingRoute(): string {
+    if (this.isPatient) return '/portal';
+    return this.role === ROLES.cashier ? '/app/cashier' : '/app/dashboard';
+  }
+
+  /**
+   * Where to send this session next. An account still on its temporary
+   * password goes nowhere but the password page.
+   */
+  get nextRoute(): string {
+    if (!this.mustChangePassword) return this.landingRoute;
+    return this.isPatient ? '/portal/change-password' : '/change-password';
+  }
+
+  /**
+   * Changes the signed-in account's own password. Nothing identifies the
+   * account: the API reads it from the token, so there is no id here for
+   * anyone to point at somebody else. A patient session goes to the portal's
+   * own route, which checks the patient record instead of the staff one.
+   */
+  changePassword(
+    currentPassword: string,
+    newPassword: string,
+    confirmPassword: string
+  ): Observable<any> {
+    const path = this.isPatient ? 'auth/patient-change-password' : 'auth/change-password';
+    return this.http
+      .post<any>(`${this.base}/${path}`, { currentPassword, newPassword, confirmPassword })
+      .pipe(tap(() => this.clearMustChangePassword()));
+  }
+
+  /**
+   * Drops the temporary-password flag from the session in hand, so the guard
+   * stops intercepting and the prompt stops following them around without
+   * their having to sign in again.
+   */
+  private clearMustChangePassword(): void {
+    const user = this.currentUser;
+    if (!user?.mustChangePassword) return;
+    const updated: AuthUser = { ...user, mustChangePassword: false };
+    localStorage.setItem('user', JSON.stringify(updated));
+    this.userSubject.next(updated);
   }
 
   /** The signed-in account's id, or null when nobody is signed in. */

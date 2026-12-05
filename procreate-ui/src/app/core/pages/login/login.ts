@@ -49,7 +49,7 @@ export class LoginComponent implements OnInit {
     });
 
     if (this.authService.isLoggedIn) {
-      this.router.navigate([this.landingRoute()]);
+      this.router.navigate([this.authService.nextRoute]);
     }
 
     this.sso.config().subscribe((config) => {
@@ -62,11 +62,6 @@ export class LoginComponent implements OnInit {
       if (!config.enabled) this.mode = 'password';
       this.cdr.markForCheck();
     });
-  }
-
-  /** Cashiers land on the Patient Orders screen; everyone else on the dashboard. */
-  private landingRoute(): string {
-    return this.authService.currentUser?.role === 'Cashier' ? '/app/cashier' : '/app/dashboard';
   }
 
   // ----------------------------------------------------------
@@ -107,7 +102,7 @@ export class LoginComponent implements OnInit {
     const { username, password } = this.loginForm.value;
     this.authService.login(username, password).subscribe({
       next: () => {
-        this.router.navigate([this.landingRoute()]);
+        this.router.navigate([this.authService.nextRoute]);
         this.cdr.markForCheck();
       },
       error: (err) => {
