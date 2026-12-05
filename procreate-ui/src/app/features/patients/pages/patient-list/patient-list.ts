@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { Subject, Subscription } from 'rxjs';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { ApiService } from '../../../../core/services/api';
+import { AuthService } from '../../../../core/services/auth';
 import { ConfirmService } from '../../../../core/services/confirm';
 
 export interface Patient {
@@ -64,10 +65,20 @@ export class PatientListComponent implements OnInit, OnDestroy {
 
   constructor(
     private apiService: ApiService,
+    private auth: AuthService,
     private router: Router,
     private cdr: ChangeDetectorRef,
     private confirm: ConfirmService
   ) {}
+
+  /**
+   * Whether this account may edit a patient's personal information.
+   * Secretaries only - see the same rule on the patient chart. Viewing,
+   * registering and everything else on this screen are unchanged.
+   */
+  get canEditPersonalInfo(): boolean {
+    return this.auth.isSecretary;
+  }
 
   ngOnInit(): void {
     const searchSub = this.searchSubject
@@ -164,6 +175,7 @@ export class PatientListComponent implements OnInit, OnDestroy {
   }
 
   editPatient(id: number): void {
+    if (!this.canEditPersonalInfo) return;
     this.formPatientId = id;
     this.isFormOpen = true;
   }

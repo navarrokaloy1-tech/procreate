@@ -1,4 +1,5 @@
 using ProCreateApi.Data;
+using ProCreateApi.Models;
 using ProCreateApi.Services.Search;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -13,7 +14,7 @@ namespace ProCreateApi.Controllers;
 /// a run of failures is exactly what an administrator needs to notice.
 /// </summary>
 [ApiController]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = Roles.Administrative)]
 [Route("api/login-activity")]
 public class LoginActivityController : ControllerBase
 {

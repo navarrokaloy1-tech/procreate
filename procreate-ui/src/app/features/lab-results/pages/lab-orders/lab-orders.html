@@ -127,7 +127,7 @@
                       [name]="isGroupCollapsed(group.patientId) ? 'chevron-right' : 'chevron-down'"
                       [size]="16"
                     ></app-icon>
-                    <span class="avatar">{{ initials(group.patientName) }}</span>
+                    <span class="avatar">{{ initials(group) }}</span>
                     <span class="group-row__name">{{ group.patientName }}</span>
                     <span class="group-row__sub">{{ group.patientCode }}</span>
                     <span class="pill pill--neutral">
@@ -158,7 +158,7 @@
 
           <td>
             <div class="cell-user">
-              <span class="avatar">{{ initials(order.patientName) }}</span>
+              <span class="avatar">{{ initials(order) }}</span>
               <span class="cell-user__body">
                 <a
                   href="javascript:void(0)"

@@ -74,6 +74,23 @@
     <form class="card soap-page__card" (ngSubmit)="save()">
       <div class="alert alert-danger" *ngIf="errorMessage">{{ errorMessage }}</div>
 
+      <!-- Written by somebody else. The note is shown in full - a consultation
+           is there to be read - but only its author can change it. -->
+      <div class="alert alert-info soap-readonly" *ngIf="isReadOnly">
+        <app-icon name="shield" [size]="15"></app-icon>
+        <span>
+          Only the doctor who wrote this note can edit it.
+        </span>
+      </div>
+
+      <p class="soap-stamp" *ngIf="createdAt">
+        <app-icon name="calendar" [size]="13"></app-icon>
+        {{ createdAt | date: 'MMM d, y, h:mm a' }}
+        <span class="soap-stamp__edited" *ngIf="showEditedMarker">&bull; Edited</span>
+      </p>
+
+      <fieldset class="soap-page__fields" [disabled]="isReadOnly">
+
       <div class="form-row">
         <div class="form-group">
           <label class="form-label" for="soapDate">Date</label>
@@ -307,11 +324,18 @@
         ></textarea>
       </div>
 
+      </fieldset>
+
       <div class="soap-page__foot">
         <button type="button" class="btn btn-secondary" (click)="back()" [disabled]="isSaving">
-          Cancel
+          {{ isReadOnly ? 'Back' : 'Cancel' }}
         </button>
-        <button type="submit" class="btn btn-primary" [disabled]="isSaving">
+        <button
+          *ngIf="!isReadOnly"
+          type="submit"
+          class="btn btn-primary"
+          [disabled]="isSaving"
+        >
           <app-icon name="save" [size]="16"></app-icon>
           {{ isSaving
               ? (uploadProgress ? 'Attaching ' + uploadProgress + '...' : 'Saving...')

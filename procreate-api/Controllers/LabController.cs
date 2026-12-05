@@ -1,4 +1,7 @@
 using ProCreateApi.Data;
+using ProCreateApi.Services.Audit;
+using ProCreateApi.Services.Auth;
+using ProCreateApi.Services.Lab;
 using ProCreateApi.Services.Search;
 using ProCreateApi.Services.Inventory;
 using ProCreateApi.Models;
@@ -14,11 +17,13 @@ public class LabController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly InventoryLedger _ledger;
+    private readonly AuditTrail _audit;
 
-    public LabController(AppDbContext db, InventoryLedger ledger)
+    public LabController(AppDbContext db, InventoryLedger ledger, AuditTrail audit)
     {
         _db = db;
         _ledger = ledger;
+        _audit = audit;
     }
 
     public record CancelOrderRequest(string? Reason);
@@ -112,7 +117,7 @@ public class LabController : ControllerBase
     }
 
     [HttpPost("panels")]
-    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = Roles.Administrative)]
     public async Task<IActionResult> CreatePanel([FromBody] PanelRequest req)
     {
         if (string.IsNullOrWhiteSpace(req.Name))
@@ -132,7 +137,7 @@ public class LabController : ControllerBase
     }
 
     [HttpPut("panels/{id}")]
-    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = Roles.Administrative)]
     public async Task<IActionResult> UpdatePanel(int id, [FromBody] PanelRequest req)
     {
         var panel = await _db.TestPanels.Include(p => p.Items).FirstOrDefaultAsync(p => p.Id == id);
@@ -153,7 +158,7 @@ public class LabController : ControllerBase
     }
 
     [HttpDelete("panels/{id}")]
-    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = Roles.Administrative)]
     public async Task<IActionResult> DeletePanel(int id)
     {
         var panel = await _db.TestPanels.FindAsync(id);
@@ -222,7 +227,10 @@ public class LabController : ControllerBase
 
         if (!string.IsNullOrWhiteSpace(status))
         {
-            var wanted = StatusesForStage(status);
+            // The stage labels mean different statuses per department - the
+            // laboratory has no reading step, so its In Progress covers
+            // encoded work too. See LabStages.
+            var wanted = LabStages.StatusesFor(status, department);
             query = query.Where(o => wanted.Contains(o.Status));
         }
 
@@ -243,14 +251,28 @@ public class LabController : ControllerBase
             }
         }
 
-        var orders = await query.OrderByDescending(o => o.Id).ToListAsync();
+        // Patients read in alphabetical order, surname first, with each
+        // patient's own orders newest first underneath. Sorted on the stored
+        // name parts rather than on the formatted label, so a compound surname
+        // ("Dela Cruz") sorts as the one name it is.
+        var orders = await query
+            .OrderBy(o => o.Visit.Patient.LastName)
+            .ThenBy(o => o.Visit.Patient.FirstName)
+            .ThenByDescending(o => o.Id)
+            .ToListAsync();
+
         var data = orders.Select(o => new
         {
             o.Id,
             orderCode = OrderCode(o),
             visitCode = o.Visit.VisitCode,
             patientId = o.Visit.PatientId,
-            patientName = $"{o.Visit.Patient.FirstName} {o.Visit.Patient.LastName}".Trim(),
+            // "Dela Cruz, Juan" - the form the consoles list patients under.
+            // The parts come through beside it so the client sorts and groups
+            // on the fields rather than on the label.
+            patientName = PatientNames.Listing(o.Visit.Patient),
+            patientFirstName = o.Visit.Patient.FirstName,
+            patientLastName = o.Visit.Patient.LastName,
             patientCode = o.Visit.Patient.PatientCode,
             testName = o.LabTest.Name,
             testCode = o.LabTest.Code,
@@ -258,9 +280,12 @@ public class LabController : ControllerBase
             categoryName = o.LabTest.Category.Name,
             o.SpecimenBarcode,
             o.Status,
-            stage = StageFor(o.Status),
+            stage = LabStages.For(o.Status, o.LabTest.Category.Department),
             o.IsAbnormal,
             resultKind = o.LabTest.Parameters.Count > 0 ? "parameters" : "narrative",
+            // Whether this study files images, and how many it already has.
+            allowsImages = LabImaging.Allows(
+                o.LabTest.Category.Department, o.LabTest.Name, o.LabTest.Code),
             orderedDate = o.Visit.VisitDate,
             collectedDate = o.CollectedAt,
             releasedDate = o.ReleasedAt
@@ -268,25 +293,22 @@ public class LabController : ControllerBase
         return Ok(data);
     }
 
-    // The console groups the four stored statuses into the stage labels staff
-    // use. Both live here so the list filter and the row badge cannot drift.
-    private static string StageFor(string status) => status switch
-    {
-        "Ordered" => "Pending",
-        "Collected" => "In Progress",
-        "Resulted" => "For Reading",
-        "Released" => "Completed",
-        _ => status
-    };
-
-    private static string[] StatusesForStage(string stage) => stage switch
-    {
-        "Pending" => new[] { "Ordered" },
-        "In Progress" => new[] { "Collected" },
-        "For Reading" => new[] { "Resulted" },
-        "Completed" => new[] { "Released" },
-        _ => new[] { stage }
-    };
+    /// <summary>
+    /// The stage filters one department's console offers, in tab order.
+    ///
+    /// Served rather than hard-coded in the client so the laboratory's missing
+    /// reading step is decided in one place, by the same code that maps a
+    /// status to a stage.
+    /// </summary>
+    [HttpGet("stages")]
+    public IActionResult GetStages([FromQuery] string? department) =>
+        Ok(new
+        {
+            department,
+            stages = LabStages.FiltersFor(department),
+            defaultStage = LabStages.DefaultFilter,
+            hasReadingStage = LabStages.HasReadingStage(department)
+        });
 
     /// <summary>
     /// Human-facing order number: department prefix, order date, sequence.
@@ -330,7 +352,7 @@ public class LabController : ControllerBase
             specimen = order.LabTest.Specimen,
             method = order.LabTest.Method,
             order.Status,
-            stage = StageFor(order.Status),
+            stage = LabStages.For(order.Status, order.LabTest.Category.Department),
             order.SpecimenBarcode,
             order.NarrativeFindings,
             order.IsAbnormal,
@@ -342,12 +364,14 @@ public class LabController : ControllerBase
             {
                 id = patient.Id,
                 patientCode = patient.PatientCode,
-                name = $"{patient.FirstName} {patient.LastName}".Trim(),
+                name = PatientNames.Listing(patient),
+                firstName = patient.FirstName,
+                lastName = patient.LastName,
                 patient.Gender,
                 patient.DateOfBirth,
                 age = AgeOn(patient.DateOfBirth, DateTime.Today)
             },
-            patientName = $"{patient.FirstName} {patient.LastName}".Trim(),
+            patientName = PatientNames.Listing(patient),
 
             orderedDate = order.Visit.VisitDate,
             order.CollectedAt,
@@ -356,6 +380,12 @@ public class LabController : ControllerBase
 
             // A study with no parameters is written up in prose instead.
             resultKind = order.LabTest.Parameters.Count > 0 ? "parameters" : "narrative",
+
+            // Imaging and Heart Station studies file pictures, and so do the
+            // two laboratory studies that produce one. See LabImaging.
+            allowsImages = LabImaging.Allows(
+                order.LabTest.Category.Department, order.LabTest.Name, order.LabTest.Code),
+            images = await ImagePayloadAsync(order.Id),
             parameters = order.LabTest.Parameters.Select(p =>
             {
                 var existing = order.Results.FirstOrDefault(r => r.TestParameterId == p.Id);
@@ -497,10 +527,187 @@ public class LabController : ControllerBase
         order.NarrativeFindings = request.NarrativeFindings ?? string.Empty;
         order.IsAbnormal = request.IsAbnormal;
         order.ResultedBy = request.ResultedBy ?? string.Empty;
+
+        // The stored status is the same for every department: the reading has
+        // been encoded and the result is not out yet. What differs is what the
+        // consoles call it - a laboratory order reads as In Progress from here
+        // until it is released, an imaging or heart-station one as For Reading,
+        // because those studies are read by a physician afterwards. See
+        // LabStages; nothing here completes an order, which only Release does.
         order.Status = "Resulted";
         order.ProcessedAt = DateTime.UtcNow;
+
+        // Images already filed against this order are untouched by a re-save:
+        // they live in their own rows and are never cleared here.
         await _db.SaveChangesAsync();
-        return Ok(new { message = "Results saved" });
+
+        var department = order.LabTest.Category?.Department;
+        return Ok(new
+        {
+            message = "Results saved",
+            order.Status,
+            stage = LabStages.For(order.Status, department)
+        });
+    }
+
+    // ----------------------------------------------------------
+    // Images filed against an order
+    // ----------------------------------------------------------
+
+    /// <summary>
+    /// The images on an order - metadata only. The bytes come back one at a
+    /// time from the endpoint below, which is the only way out of the system:
+    /// nothing is written to a public path or served without a token.
+    /// </summary>
+    private async Task<List<object>> ImagePayloadAsync(int orderId) =>
+        (await _db.LabOrderImages
+            .Where(i => i.LabOrderId == orderId)
+            .OrderBy(i => i.UploadedAt).ThenBy(i => i.Id)
+            .Select(i => new
+            {
+                i.Id, i.FileName, i.ContentType, i.SizeBytes,
+                i.Caption, i.UploadedBy, i.UploadedAt
+            })
+            .ToListAsync())
+        .Cast<object>()
+        .ToList();
+
+    [HttpGet("orders/{id:int}/images")]
+    public async Task<IActionResult> GetOrderImages(int id)
+    {
+        var order = await LoadOrderForImagesAsync(id);
+        if (order is null) return NotFound(new { message = "Order not found." });
+        if (!await MayWorkInDepartmentAsync(order)) return Forbid();
+
+        return Ok(new { data = await ImagePayloadAsync(id) });
+    }
+
+    /// <summary>
+    /// Files one image against an order.
+    ///
+    /// JPG/JPEG and PNG only, checked here as well as in the picker - a client
+    /// can be asked nicely for an image and send anything. The patient is read
+    /// off the order rather than taken from the request, so an image cannot be
+    /// filed under somebody else's chart however the call is made.
+    /// </summary>
+    [HttpPost("orders/{id:int}/images")]
+    [RequestSizeLimit(LabImaging.MaxBytes + 1024 * 64)]
+    public async Task<IActionResult> UploadOrderImage(
+        int id, [FromForm] IFormFile? file, [FromForm] string? caption)
+    {
+        var order = await LoadOrderForImagesAsync(id);
+        if (order is null) return NotFound(new { message = "Order not found." });
+        if (!await MayWorkInDepartmentAsync(order)) return Forbid();
+
+        if (!LabImaging.Allows(order.LabTest.Category.Department, order.LabTest.Name, order.LabTest.Code))
+            return BadRequest(new { message = "This study does not file images." });
+
+        if (order.Status.Equals("Released", StringComparison.OrdinalIgnoreCase))
+            return Conflict(new { message = "This result is released and can no longer be changed." });
+
+        if (file is null || file.Length == 0)
+            return BadRequest(new { message = "No image was uploaded." });
+
+        if (!LabImaging.IsAcceptedImage(file.ContentType, file.FileName))
+            return BadRequest(new { message = "Only JPG, JPEG or PNG images can be uploaded." });
+
+        if (file.Length > LabImaging.MaxBytes)
+            return BadRequest(new
+            {
+                message = $"The image is larger than the {LabImaging.MaxBytes / (1024 * 1024)} MB limit."
+            });
+
+        var contentType = LabImaging.NormaliseContentType(file.ContentType, file.FileName);
+        if (contentType.Length == 0)
+            return BadRequest(new { message = "Only JPG, JPEG or PNG images can be uploaded." });
+
+        using var buffer = new MemoryStream();
+        await file.CopyToAsync(buffer);
+
+        var image = new LabOrderImage
+        {
+            LabOrderId = order.Id,
+            PatientId = order.Visit.PatientId,
+            FileName = Path.GetFileName(file.FileName),
+            ContentType = contentType,
+            SizeBytes = file.Length,
+            Caption = (caption ?? string.Empty).Trim(),
+            UploadedBy = User.DisplayName(),
+            UploadedByUserId = User.Id(),
+            Content = buffer.ToArray()
+        };
+
+        _db.LabOrderImages.Add(image);
+        await _db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            image.Id, image.FileName, image.ContentType, image.SizeBytes,
+            image.Caption, image.UploadedBy, image.UploadedAt
+        });
+    }
+
+    /// <summary>
+    /// Streams one image back, inline. The order is part of the lookup, so an
+    /// image id belonging to another order - or another patient - simply is
+    /// not found rather than being served under the wrong chart.
+    /// </summary>
+    [HttpGet("orders/{id:int}/images/{imageId:int}")]
+    public async Task<IActionResult> GetOrderImage(int id, int imageId)
+    {
+        var order = await LoadOrderForImagesAsync(id);
+        if (order is null) return NotFound();
+        if (!await MayWorkInDepartmentAsync(order)) return Forbid();
+
+        var image = await _db.LabOrderImages
+            .FirstOrDefaultAsync(i => i.Id == imageId
+                                   && i.LabOrderId == id
+                                   && i.PatientId == order.Visit.PatientId);
+        if (image is null) return NotFound();
+
+        Response.Headers.ContentDisposition = $"inline; filename=\"{image.FileName}\"";
+        return File(image.Content, image.ContentType);
+    }
+
+    [HttpDelete("orders/{id:int}/images/{imageId:int}")]
+    public async Task<IActionResult> DeleteOrderImage(int id, int imageId)
+    {
+        var order = await LoadOrderForImagesAsync(id);
+        if (order is null) return NotFound();
+        if (!await MayWorkInDepartmentAsync(order)) return Forbid();
+
+        if (order.Status.Equals("Released", StringComparison.OrdinalIgnoreCase))
+            return Conflict(new { message = "This result is released and can no longer be changed." });
+
+        var image = await _db.LabOrderImages
+            .FirstOrDefaultAsync(i => i.Id == imageId
+                                   && i.LabOrderId == id
+                                   && i.PatientId == order.Visit.PatientId);
+        if (image is null) return NotFound();
+
+        _audit.Record(User, AuditEntities.LabOrderImage, image.Id, AuditActions.Deleted,
+            $"Image \"{image.FileName}\" removed from order {OrderCode(order)}.",
+            order.Visit.PatientId);
+
+        _db.LabOrderImages.Remove(image);
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    private Task<LabOrder?> LoadOrderForImagesAsync(int id) =>
+        _db.LabOrders
+            .Include(o => o.Visit)
+            .Include(o => o.LabTest).ThenInclude(t => t.Category)
+            .FirstOrDefaultAsync(o => o.Id == id);
+
+    /// <summary>
+    /// Whether the signed-in account may touch this order at all - the same
+    /// department scoping the lists use, applied to a single order.
+    /// </summary>
+    private async Task<bool> MayWorkInDepartmentAsync(LabOrder order)
+    {
+        var allowed = await AllowedDepartmentsAsync();
+        return allowed.Count == 0 || allowed.Contains(order.LabTest.Category.Department);
     }
 
     [HttpPost("orders/{id}/release")]

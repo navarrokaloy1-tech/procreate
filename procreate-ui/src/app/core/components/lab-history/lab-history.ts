@@ -1,4 +1,4 @@
-import {
+﻿import {
   ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -15,6 +15,13 @@ export interface LabHistoryValue {
   value: string;
   /** Normal | High | Low, or blank where nothing was entered. */
   flag: string;
+  /**
+   * Where this reading sits against its own reference range — High, Low, or
+   * blank when it is in range or there was no range to judge it by. Worked out
+   * on the server (PatientChartController.RangeStatusFor) so the figure on
+   * screen and the one in the printed sheet are marked by the same rule.
+   */
+  rangeStatus: string;
   /** Null for readings that are not numbers — "trace", "not detected". */
   numericValue: number | null;
   remarks: string;
@@ -54,30 +61,36 @@ export interface LabTestHistory {
   entries: LabHistoryRun[];
 }
 
-/** One line of the comparison table: this parameter, on this date. */
-export interface CompareRow {
+/** One selected date, as a column of the comparison. */
+export interface CompareColumn {
   orderId: number;
   orderCode: string;
   resultDate: string;
-  value: string;
-  unit: string;
-  referenceRange: string;
-  flag: string;
-  numericValue: number | null;
-  /**
-   * Against the next-older selected date, where both readings are numbers.
-   * Null on the oldest row and wherever either side is text.
-   */
-  delta: number | null;
+  isAbnormal: boolean;
 }
 
-/** A parameter and the selected dates' readings of it, newest first. */
-export interface CompareGroup {
+/** One parameter's reading on one selected date. */
+export interface CompareCell {
+  orderId: number;
+  value: string;
+  /** Normal | High | Low, or blank where nothing was entered. */
+  flag: string;
+  /** High or Low against this parameter's own range; blank otherwise. */
+  rangeStatus: string;
+  /** Null for readings that are not numbers — "trace", "not detected". */
+  numericValue: number | null;
+}
+
+/**
+ * One line of the comparison: a parameter, and what each selected date said of
+ * it. `cells` runs in step with `compareColumns`, position for position.
+ */
+export interface CompareRow {
   parameterId: number;
   name: string;
   unit: string;
   referenceRange: string;
-  rows: CompareRow[];
+  cells: CompareCell[];
 }
 
 /** A selected date's write-up, for studies that are read rather than measured. */
@@ -94,11 +107,10 @@ export interface NarrativeRow {
  * One test's history for one patient, as a sheet that compares the dates the
  * reader picks.
  *
- * The comparison is grouped by parameter rather than by date: a test with one
- * parameter then reads as the plain Date / Result / Range / Status table
- * people expect, and a panel with a dozen of them still lines each parameter's
- * readings up in a column you can run your eye down, which is the whole point
- * of looking at history.
+ * The comparison is a grid: a parameter to a row, a picked date to a column.
+ * That is how a clinician reads history — along the row, watching one figure
+ * move — and it is why the dates run across rather than down. A panel of a
+ * dozen parameters is then one table to scan instead of a dozen stacked ones.
  *
  * It asks for the history itself rather than taking it as an input, because
  * both halves of the key — patient and test — are what the server scopes the
@@ -140,7 +152,8 @@ export class LabHistoryComponent implements OnChanges {
    * fresh array each pass would hand *ngFor new identities forever.
    */
   visibleEntries: LabHistoryRun[] = [];
-  compareGroups: CompareGroup[] = [];
+  compareColumns: CompareColumn[] = [];
+  compareRows: CompareRow[] = [];
   narrativeRows: NarrativeRow[] = [];
 
   /** True while the printable sheet is being generated server-side. */
@@ -301,9 +314,10 @@ export class LabHistoryComponent implements OnChanges {
   /**
    * Rebuilds the date list and the comparison from the current selection.
    *
-   * Entries arrive newest first and that order is kept throughout, so a
-   * parameter's rows read down the page from the most recent reading and each
-   * row's difference is measured against the one below it.
+   * Entries arrive newest first and that order is kept, so the leftmost column
+   * is the latest reading and the row reads backwards in time from there. The
+   * cells of every row are built from the same picked list, which is what
+   * keeps each one under its own date.
    */
   private rebuild(): void {
     const entries = this.history?.entries ?? [];
@@ -320,43 +334,29 @@ export class LabHistoryComponent implements OnChanges {
       resultedBy: entry.resultedBy,
     }));
 
-    this.compareGroups = (this.history?.parameters ?? []).map((parameter) => {
-      const rows: CompareRow[] = picked.map((entry) => {
+    this.compareColumns = picked.map((entry) => ({
+      orderId: entry.orderId,
+      orderCode: entry.orderCode,
+      resultDate: entry.resultDate,
+      isAbnormal: entry.isAbnormal,
+    }));
+
+    this.compareRows = (this.history?.parameters ?? []).map((parameter) => ({
+      parameterId: parameter.id,
+      name: parameter.name,
+      unit: parameter.unit,
+      referenceRange: parameter.referenceRange,
+      cells: picked.map((entry) => {
         const reading = entry.values.find((v) => v.parameterId === parameter.id);
         return {
           orderId: entry.orderId,
-          orderCode: entry.orderCode,
-          resultDate: entry.resultDate,
           value: reading?.value ?? '',
-          unit: reading?.unit ?? parameter.unit,
-          referenceRange: reading?.referenceRange || parameter.referenceRange,
           flag: reading?.flag ?? '',
+          rangeStatus: reading?.rangeStatus ?? '',
           numericValue: reading?.numericValue ?? null,
-          delta: null,
         };
-      });
-
-      // Only numbers move. A row whose neighbour is "trace" or blank keeps a
-      // null difference rather than being given a misleading zero.
-      for (let i = 0; i < rows.length - 1; i++) {
-        const now = rows[i].numericValue;
-        const before = rows[i + 1].numericValue;
-        if (now !== null && before !== null) rows[i].delta = this.round(now - before);
-      }
-
-      return {
-        parameterId: parameter.id,
-        name: parameter.name,
-        unit: parameter.unit,
-        referenceRange: parameter.referenceRange,
-        rows,
-      };
-    });
-  }
-
-  /** Two decimals is as fine as any of these readings are reported. */
-  private round(value: number): number {
-    return Math.round(value * 100) / 100;
+      }),
+    }));
   }
 
   // ----------------------------------------------------------
@@ -387,16 +387,31 @@ export class LabHistoryComponent implements OnChanges {
     return flag === 'High' || flag === 'Low' || flag === 'Abnormal';
   }
 
-  /** Signed, so a rise and a fall read differently at a glance. */
-  deltaLabel(delta: number | null): string {
-    if (delta === null) return '';
-    if (delta === 0) return 'no change';
-    return `${delta > 0 ? '+' : ''}${delta}`;
+  /**
+   * The arrow beside a reading: up where it is above its reference range, down
+   * where it is below. Nothing at all when it is in range, when the reading is
+   * not a number, or when the parameter has no usable bounds — a mark nobody
+   * can justify is worse than none.
+   *
+   * It says nothing about any other date. The server decides this from the
+   * range alone (PatientChartController.RangeStatusFor); the component only
+   * draws what it is told.
+   */
+  rangeMark(rangeStatus: string): string {
+    if (rangeStatus === 'High') return '↑';
+    if (rangeStatus === 'Low') return '↓';
+    return '';
   }
 
-  deltaClass(delta: number | null): string {
-    if (delta === null || delta === 0) return 'delta delta--flat';
-    return delta > 0 ? 'delta delta--up' : 'delta delta--down';
+  rangeMarkClass(rangeStatus: string): string {
+    return rangeStatus === 'Low' ? 'range-mark range-mark--low' : 'range-mark range-mark--high';
+  }
+
+  /** Spoken aloud, where an arrow on its own would not be. */
+  rangeMarkLabel(rangeStatus: string): string {
+    if (rangeStatus === 'High') return 'Above reference range';
+    if (rangeStatus === 'Low') return 'Below reference range';
+    return '';
   }
 
   /** Blank cells say so rather than leaving a gap that reads as a zero. */

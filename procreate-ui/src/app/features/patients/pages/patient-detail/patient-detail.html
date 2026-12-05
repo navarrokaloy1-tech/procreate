@@ -26,7 +26,14 @@
     </div>
 
     <div class="page-hero__actions" *ngIf="chart">
-      <button type="button" class="btn btn-hero-ghost" (click)="editPatient()">
+      <!-- Personal information is the front desk's to change, so the button
+           is only here for them. The API refuses anyone else either way. -->
+      <button
+        type="button"
+        class="btn btn-hero-ghost"
+        *ngIf="canEditPersonalInfo"
+        (click)="editPatient()"
+      >
         <app-icon name="edit" [size]="16"></app-icon>
         Edit
       </button>
@@ -192,6 +199,78 @@
       </div>
     </div>
 
+    <!-- The clinic's own results lead the chart; files from elsewhere sit
+         directly under them, so the two read as one place to look. -->
+    <div class="info-card">
+      <div class="info-card__head">
+        <h3 class="info-card__title">
+          <app-icon name="file-text" [size]="17"></app-icon>
+          Other Diagnostic Results
+        </h3>
+        <button type="button" class="btn btn-sm btn-secondary" (click)="openUpload()">
+          <app-icon name="upload" [size]="14"></app-icon>
+          Upload Result
+        </button>
+      </div>
+      <div class="info-card__body">
+        <ng-container *ngIf="chart.documents.length > 0; else noDocs">
+          <div class="file-row" *ngFor="let document of pagedDocuments">
+            <span class="file-row__thumb">{{ fileExtension(document.fileName) }}</span>
+            <span class="file-row__body">
+              <span class="file-row__tags">
+                <span [class]="departmentTag(document.department)">{{ document.department }}</span>
+                <span class="file-row__date">
+                  <app-icon name="calendar" [size]="12"></app-icon>
+                  {{ document.resultDate | date: 'MMM d, y' }}
+                </span>
+              </span>
+              <span class="file-row__name">{{ document.fileName }}</span>
+              <span class="file-row__meta">
+                {{ fileSize(document.sizeBytes) }}
+                <ng-container *ngIf="document.uploadedBy">
+                  &middot; Uploaded by {{ document.uploadedBy }}
+                </ng-container>
+                &middot; {{ document.uploadedAt | date: 'MMM d, y' }}
+              </span>
+            </span>
+            <span class="table-actions">
+              <button
+                type="button"
+                class="table-actions__btn"
+                (click)="viewDocument(document)"
+                title="View file"
+                aria-label="View file"
+              >
+                <app-icon name="eye" [size]="16"></app-icon>
+              </button>
+              <button
+                type="button"
+                class="table-actions__btn table-actions__btn--danger"
+                (click)="deleteDocument(document)"
+                title="Delete file"
+                aria-label="Delete file"
+              >
+                <app-icon name="trash" [size]="16"></app-icon>
+              </button>
+            </span>
+          </div>
+
+          <div class="list-pager" *ngIf="pageCount(chart.documents.length) > 1">
+            <button type="button" class="list-pager__btn" (click)="pageNav('docs', -1)" [disabled]="docsPage === 0" aria-label="Previous page">
+              <app-icon name="chevron-left" [size]="15"></app-icon>
+            </button>
+            <span class="list-pager__status">Page {{ docsPage + 1 }} of {{ pageCount(chart.documents.length) }}</span>
+            <button type="button" class="list-pager__btn" (click)="pageNav('docs', 1)" [disabled]="docsPage >= pageCount(chart.documents.length) - 1" aria-label="Next page">
+              <app-icon name="chevron-right" [size]="15"></app-icon>
+            </button>
+          </div>
+        </ng-container>
+        <ng-template #noDocs>
+          <p class="text-muted">No result files uploaded</p>
+        </ng-template>
+      </div>
+    </div>
+
     <!-- SOAP consultation notes -->
     <div class="info-card">
       <div class="info-card__head">
@@ -207,18 +286,29 @@
       <div class="info-card__body">
         <div class="record-list" *ngIf="chart.soapNotes.length > 0; else noSoap">
           <div class="soap-row" *ngFor="let note of pagedSoapNotes">
-            <span class="soap-row__body" (click)="editSoapNote(note)">
+            <span class="soap-row__body" (click)="viewSoapNote(note)">
               <span class="soap-row__head">
                 <span class="soap-row__date">
                   <app-icon name="calendar" [size]="12"></app-icon>
-                  {{ note.noteDate | date: 'MMM d, y' }}
+                  {{ note.createdAt | date: 'MMM d, y, h:mm a' }}
+                  <!-- Said once the note has actually been saved as an edit,
+                       and only while that edit is within a day of when the
+                       note was written. -->
+                  <span class="soap-row__edited" *ngIf="note.showEditedMarker">
+                    &bull; Edited
+                  </span>
                 </span>
               </span>
               <span class="soap-row__summary">{{ soapSummary(note) }}</span>
               <span class="soap-row__meta" *ngIf="note.createdBy">Recorded by {{ note.createdBy }}</span>
             </span>
             <span class="table-actions">
+              <!-- Only the doctor who wrote the note can edit it; only a
+                   Super Admin can delete one. Both rules are enforced by the
+                   API - these just keep a button from being offered that
+                   would only be refused. -->
               <button
+                *ngIf="note.canEdit"
                 type="button"
                 class="table-actions__btn"
                 (click)="editSoapNote(note)"
@@ -228,6 +318,7 @@
                 <app-icon name="edit" [size]="16"></app-icon>
               </button>
               <button
+                *ngIf="note.canDelete"
                 type="button"
                 class="table-actions__btn table-actions__btn--danger"
                 (click)="deleteSoapNote(note)"
@@ -320,7 +411,7 @@
       <div class="info-card__head">
         <h3 class="info-card__title">
           <app-icon name="heart" [size]="17"></app-icon>
-          Medical History
+          Past Medical History
         </h3>
         <button type="button" class="btn btn-sm btn-secondary" (click)="openConditions()">
           Edit
@@ -481,75 +572,6 @@
       </div>
     </div>
 
-    <div class="info-card">
-      <div class="info-card__head">
-        <h3 class="info-card__title">
-          <app-icon name="file-text" [size]="17"></app-icon>
-          Diagnostic Results
-        </h3>
-        <button type="button" class="btn btn-sm btn-secondary" (click)="openUpload()">
-          <app-icon name="upload" [size]="14"></app-icon>
-          Upload Result
-        </button>
-      </div>
-      <div class="info-card__body">
-        <ng-container *ngIf="chart.documents.length > 0; else noDocs">
-          <div class="file-row" *ngFor="let document of pagedDocuments">
-            <span class="file-row__thumb">{{ fileExtension(document.fileName) }}</span>
-            <span class="file-row__body">
-              <span class="file-row__tags">
-                <span [class]="departmentTag(document.department)">{{ document.department }}</span>
-                <span class="file-row__date">
-                  <app-icon name="calendar" [size]="12"></app-icon>
-                  {{ document.resultDate | date: 'MMM d, y' }}
-                </span>
-              </span>
-              <span class="file-row__name">{{ document.fileName }}</span>
-              <span class="file-row__meta">
-                {{ fileSize(document.sizeBytes) }}
-                <ng-container *ngIf="document.uploadedBy">
-                  &middot; Uploaded by {{ document.uploadedBy }}
-                </ng-container>
-                &middot; {{ document.uploadedAt | date: 'MMM d, y' }}
-              </span>
-            </span>
-            <span class="table-actions">
-              <button
-                type="button"
-                class="table-actions__btn"
-                (click)="viewDocument(document)"
-                title="View file"
-                aria-label="View file"
-              >
-                <app-icon name="eye" [size]="16"></app-icon>
-              </button>
-              <button
-                type="button"
-                class="table-actions__btn table-actions__btn--danger"
-                (click)="deleteDocument(document)"
-                title="Delete file"
-                aria-label="Delete file"
-              >
-                <app-icon name="trash" [size]="16"></app-icon>
-              </button>
-            </span>
-          </div>
-
-          <div class="list-pager" *ngIf="pageCount(chart.documents.length) > 1">
-            <button type="button" class="list-pager__btn" (click)="pageNav('docs', -1)" [disabled]="docsPage === 0" aria-label="Previous page">
-              <app-icon name="chevron-left" [size]="15"></app-icon>
-            </button>
-            <span class="list-pager__status">Page {{ docsPage + 1 }} of {{ pageCount(chart.documents.length) }}</span>
-            <button type="button" class="list-pager__btn" (click)="pageNav('docs', 1)" [disabled]="docsPage >= pageCount(chart.documents.length) - 1" aria-label="Next page">
-              <app-icon name="chevron-right" [size]="15"></app-icon>
-            </button>
-          </div>
-        </ng-container>
-        <ng-template #noDocs>
-          <p class="text-muted">No result files uploaded</p>
-        </ng-template>
-      </div>
-    </div>
   </div>
 </div>
 

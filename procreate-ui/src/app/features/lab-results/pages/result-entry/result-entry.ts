@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectorRef } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiService } from '../../../../core/services/api';
 import { ConfirmService } from '../../../../core/services/confirm';
@@ -19,10 +19,30 @@ export interface ResultParameter {
 export interface OrderPatient {
   id: number;
   patientCode: string;
+  /** "Dela Cruz, Juan" - the listing form, as everywhere in Diagnostics. */
   name: string;
+  firstName: string;
+  lastName: string;
   gender: string;
   dateOfBirth: string;
   age: number;
+}
+
+/** One image already filed against the order. The bytes stay on the server. */
+export interface OrderImage {
+  id: number;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  caption: string;
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
+/** An image chosen but not yet sent, with an object URL for its preview. */
+export interface StagedImage {
+  file: File;
+  url: string;
 }
 
 export interface LabOrderDetail {
@@ -50,6 +70,9 @@ export interface LabOrderDetail {
   releasedAt: string | null;
   /** 'parameters' for measured tests, 'narrative' for studies that are read. */
   resultKind: string;
+  /** Whether this study files images - Imaging, Heart Station, IUI, Semen Analysis. */
+  allowsImages: boolean;
+  images: OrderImage[];
   parameters: ResultParameter[];
 }
 
@@ -59,7 +82,7 @@ export interface LabOrderDetail {
   templateUrl: './result-entry.html',
   styleUrl: './result-entry.scss',
 })
-export class ResultEntry implements OnInit {
+export class ResultEntry implements OnInit, OnDestroy {
   orderId!: number;
   order: LabOrderDetail | null = null;
   isLoading = true;
@@ -76,6 +99,37 @@ export class ResultEntry implements OnInit {
 
   /** Set while the print sheet is rendered. */
   isPrinting = false;
+
+  // --- Images filed against this order ----------------------------------
+
+  /** What is already on the order, from the server. */
+  images: OrderImage[] = [];
+
+  /**
+   * Images picked but not yet sent. They go up when the reading is saved,
+   * so a reading that is abandoned leaves no files behind - and so an
+   * upload cannot half-happen against a result nobody saved.
+   */
+  stagedImages: StagedImage[] = [];
+
+  /** How far through a multi-image upload we are, for the button label. */
+  imageProgress = '';
+  imageError = '';
+
+  /** What the picker takes, kept in step with the API's LabImaging. */
+  readonly acceptedImageTypes = 'image/jpeg,image/png,.jpg,.jpeg,.png';
+  readonly maxImageMb = 10;
+  private readonly maxImageBytes = this.maxImageMb * 1024 * 1024;
+
+  /**
+   * Object URLs for the images already on the order, by id. The endpoint
+   * needs the bearer token, which a plain <img src> cannot send, so each one
+   * is fetched through the API client and held as a blob URL.
+   */
+  private imagePreviews = new Map<number, string>();
+
+  /** The image open in the lightbox, or null when it is shut. */
+  viewingImage: OrderImage | null = null;
 
   constructor(
     private apiService: ApiService,
@@ -103,6 +157,10 @@ export class ResultEntry implements OnInit {
         });
         this.narrativeFindings = order.narrativeFindings || '';
         this.isAbnormal = !!order.isAbnormal;
+        // Re-reading the order never clears what is already filed: images
+        // live in their own rows and survive every edit of the reading.
+        this.images = order.images ?? [];
+        this.loadImagePreviews();
         this.isLoading = false;
         this.cdr.markForCheck();
       },
@@ -127,8 +185,24 @@ export class ResultEntry implements OnInit {
     return this.order?.status === 'Released';
   }
 
+  /**
+   * Releasing is the one action that completes an order, in every
+   * department. Saving a reading never does - in the laboratory the order
+   * stays In Progress until somebody releases it, and elsewhere it waits to
+   * be read - so this is keyed on the stored status rather than the stage.
+   */
   get canRelease(): boolean {
     return this.order?.status === 'Resulted';
+  }
+
+  /** Whether this study files images at all. */
+  get allowsImages(): boolean {
+    return !!this.order?.allowsImages;
+  }
+
+  /** Images can be added until the result is signed off. */
+  get canEditImages(): boolean {
+    return this.allowsImages && !this.isReadOnly;
   }
 
   onValueChange(parameterId: number, value: string): void {
@@ -158,19 +232,201 @@ export class ResultEntry implements OnInit {
       resultedBy: this.auth.currentUser?.fullName ?? '',
     };
 
-    this.apiService.post<void>('lab/orders/' + this.orderId + '/results', payload).subscribe({
-      next: () => {
-        this.isSaving = false;
-        this.toast.success('Results saved.');
-        this.loadOrder();
-        this.cdr.markForCheck();
-      },
-      error: () => {
-        this.isSaving = false;
-        this.toast.error('Failed to save the results. Please try again.');
-        this.cdr.markForCheck();
-      },
+    this.apiService
+      .post<{ stage: string }>('lab/orders/' + this.orderId + '/results', payload)
+      .subscribe({
+        next: (saved) => {
+          // Images can only hang on a saved reading, so they go after it.
+          const finish = () => {
+            this.isSaving = false;
+            this.toast.success(
+              saved?.stage === 'In Progress'
+                ? 'Reading saved. The order stays In Progress until it is released.'
+                : 'Results saved.');
+            this.loadOrder();
+            this.cdr.markForCheck();
+          };
+
+          if (this.stagedImages.length > 0) this.uploadStagedImages(finish);
+          else finish();
+        },
+        // What was typed stays on the form, so a failed save costs nobody
+        // their reading.
+        error: (err) => {
+          this.isSaving = false;
+          this.toast.error(
+            err?.error?.message ?? 'Failed to save the results. Please try again.');
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  // ----------------------------------------------------------
+  // Images
+  // ----------------------------------------------------------
+
+  onImagesChosen(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const chosen = Array.from(input.files ?? []);
+    this.imageError = '';
+
+    for (const file of chosen) {
+      if (!ResultEntry.isAcceptedImage(file)) {
+        this.imageError = `${file.name} is not a JPG, JPEG or PNG image.`;
+        continue;
+      }
+      if (file.size > this.maxImageBytes) {
+        this.imageError = `${file.name} is larger than the ${this.maxImageMb} MB limit.`;
+        continue;
+      }
+      this.stagedImages.push({ file, url: URL.createObjectURL(file) });
+    }
+
+    // Let the same file be picked again after being removed.
+    input.value = '';
+    this.cdr.markForCheck();
+  }
+
+  /** JPG/JPEG and PNG only, by declared type or by extension. */
+  static isAcceptedImage(file: File): boolean {
+    const type = (file.type ?? '').toLowerCase();
+    if (type === 'image/jpeg' || type === 'image/jpg' || type === 'image/png') return true;
+    return /\.(jpe?g|png)$/i.test(file.name ?? '');
+  }
+
+  /** Drops a staged image before it is ever sent. */
+  removeStagedImage(index: number): void {
+    const [gone] = this.stagedImages.splice(index, 1);
+    if (gone?.url) URL.revokeObjectURL(gone.url);
+    this.cdr.markForCheck();
+  }
+
+  private clearStagedImages(): void {
+    for (const item of this.stagedImages) URL.revokeObjectURL(item.url);
+    this.stagedImages = [];
+  }
+
+  /**
+   * Sends the staged images one at a time, so a rejected one can say which
+   * it was rather than failing the batch without a name. Those that got
+   * through stay; the rest are left staged to try again.
+   */
+  private uploadStagedImages(done: () => void): void {
+    const items = [...this.stagedImages];
+
+    const next = (i: number): void => {
+      if (i >= items.length) {
+        this.clearStagedImages();
+        this.imageProgress = '';
+        done();
+        return;
+      }
+
+      this.imageProgress = items.length > 1 ? `image ${i + 1} of ${items.length}` : '';
+      this.cdr.markForCheck();
+
+      // FormData goes through untouched - HttpClient sets the multipart
+      // boundary itself, which it cannot do if a Content-Type is set for it.
+      const form = new FormData();
+      form.append('file', items[i].file);
+
+      this.apiService
+        .post<OrderImage>(`lab/orders/${this.orderId}/images`, form)
+        .subscribe({
+          next: () => next(i + 1),
+          error: (err) => {
+            this.isSaving = false;
+            this.imageProgress = '';
+            this.stagedImages = items.slice(i);
+            this.imageError =
+              (err?.error?.message ?? 'That image could not be uploaded.') +
+              ` (${items[i].file.name})`;
+            this.loadOrder();
+            this.cdr.markForCheck();
+          },
+        });
+    };
+
+    next(0);
+  }
+
+  /** Fetches each saved image as a blob, so the page can show it. */
+  private loadImagePreviews(): void {
+    for (const image of this.images) {
+      if (this.imagePreviews.has(image.id)) continue;
+
+      this.apiService
+        .getBlob(`lab/orders/${this.orderId}/images/${image.id}`)
+        .subscribe({
+          next: (blob) => {
+            this.imagePreviews.set(image.id, URL.createObjectURL(blob));
+            this.cdr.markForCheck();
+          },
+          // An image that will not come back simply has no thumbnail; the
+          // row still names it, and the reading is not held up by it.
+          error: () => {},
+        });
+    }
+  }
+
+  imageUrl(image: OrderImage): string {
+    return this.imagePreviews.get(image.id) ?? '';
+  }
+
+  openImage(image: OrderImage): void {
+    this.viewingImage = image;
+  }
+
+  closeImage(): void {
+    this.viewingImage = null;
+    this.cdr.markForCheck();
+  }
+
+  /**
+   * Removing an image already on the order happens at once rather than on
+   * save: it is a deliberate act of its own, and Back should not be able to
+   * quietly bring it back.
+   */
+  async removeImage(image: OrderImage): Promise<void> {
+    const confirmed = await this.confirm.ask({
+      title: 'Remove image',
+      message: `Remove ${image.fileName} from this study?`,
+      detail: 'This cannot be undone.',
+      confirmLabel: 'Remove',
+      tone: 'danger',
     });
+    if (!confirmed) return;
+
+    this.apiService
+      .delete<void>(`lab/orders/${this.orderId}/images/${image.id}`)
+      .subscribe({
+        next: () => {
+          this.images = this.images.filter((i) => i.id !== image.id);
+          const url = this.imagePreviews.get(image.id);
+          if (url) URL.revokeObjectURL(url);
+          this.imagePreviews.delete(image.id);
+          if (this.viewingImage?.id === image.id) this.viewingImage = null;
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          this.toast.error(
+            err?.error?.message ?? 'That image could not be removed. Please try again.');
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  /** "243 KB" / "1.4 MB" - a size somebody can judge at a glance. */
+  imageSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  ngOnDestroy(): void {
+    this.clearStagedImages();
+    for (const url of this.imagePreviews.values()) URL.revokeObjectURL(url);
+    this.imagePreviews.clear();
   }
 
   async releaseResults(): Promise<void> {
@@ -316,14 +572,14 @@ export class ResultEntry implements OnInit {
     }
   }
 
-  initials(name: string): string {
-    return (name ?? '')
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0])
-      .join('')
-      .toUpperCase();
+  /**
+   * The monogram, from the stored name parts rather than from the label:
+   * splitting "Dela Cruz, Juan" on spaces would give the wrong letters.
+   */
+  initials(patient: OrderPatient | null | undefined): string {
+    const first = (patient?.firstName ?? '').trim();
+    const last = (patient?.lastName ?? '').trim();
+    return `${last[0] ?? ''}${first[0] ?? ''}`.toUpperCase();
   }
 
   referenceRange(param: ResultParameter): string {

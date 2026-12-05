@@ -348,7 +348,7 @@ public class InventoryController : ControllerBase
     /// test it (or send one off) regardless of whether the daily digest is on.
     /// </summary>
     [HttpPost("alerts/send-digest")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = Roles.Administrative)]
     public async Task<IActionResult> SendDigest()
     {
         var (sent, message) = await _digest.SendAsync();
@@ -388,7 +388,7 @@ public class InventoryController : ControllerBase
 
     /// <summary>Replaces a test's recipe wholesale.</summary>
     [HttpPut("test-recipes/{labTestId:int}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = Roles.Administrative)]
     public async Task<IActionResult> SetTestRecipe(int labTestId, [FromBody] TestRecipeRequest request)
     {
         if (!await _db.LabTests.AnyAsync(t => t.Id == labTestId))

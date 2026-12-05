@@ -4,6 +4,16 @@ import { BehaviorSubject, Observable, tap } from 'rxjs';
 import { Router } from '@angular/router';
 import { environment } from '../../../environments/environment';
 
+/** The built-in staff roles, matching the API's Roles class exactly. */
+export const ROLES = {
+  superAdmin: 'SuperAdmin',
+  admin: 'Admin',
+  doctor: 'Doctor',
+  secretary: 'Secretary',
+  staff: 'Staff',
+  cashier: 'Cashier',
+} as const;
+
 export interface AuthUser {
   id: number;
   username: string;
@@ -69,6 +79,37 @@ export class AuthService {
 
   get isPatient(): boolean {
     return this.currentUser?.role === 'Patient';
+  }
+
+  /** The signed-in account's id, or null when nobody is signed in. */
+  get userId(): number | null {
+    return this.currentUser?.id ?? null;
+  }
+
+  get role(): string {
+    return this.currentUser?.role ?? '';
+  }
+
+  is(role: string): boolean {
+    return this.role === role;
+  }
+
+  /**
+   * The only role that may delete a SOAP note - and the one role that may
+   * not edit one. The API enforces both; these only decide which buttons are
+   * drawn, so a screen never offers an action that would be refused.
+   */
+  get isSuperAdmin(): boolean {
+    return this.is(ROLES.superAdmin);
+  }
+
+  /** The only role that may edit a patient's personal information. */
+  get isSecretary(): boolean {
+    return this.is(ROLES.secretary);
+  }
+
+  get isDoctor(): boolean {
+    return this.is(ROLES.doctor);
   }
 
   logout() {

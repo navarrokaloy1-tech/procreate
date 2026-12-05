@@ -411,6 +411,55 @@ namespace procreate_api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ProCreateApi.Models.AuditLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("Details")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("EntityId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int?>("PatientId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PerformedBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("PerformedByRole")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int?>("PerformedByUserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("EntityType", "EntityId");
+
+                    b.ToTable("AuditLogs");
+                });
+
             modelBuilder.Entity("ProCreateApi.Models.Bill", b =>
                 {
                     b.Property<int>("Id")
@@ -641,7 +690,7 @@ namespace procreate_api.Migrations
                             Bio = "",
                             ConsultationFee = 800m,
                             ContactNumber = "09171112222",
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 238, DateTimeKind.Utc).AddTicks(2643),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 390, DateTimeKind.Utc).AddTicks(5501),
                             DoctorCode = "DR-0001",
                             Email = "mlopez@procreate.ai",
                             FirstName = "Maria",
@@ -669,7 +718,7 @@ namespace procreate_api.Migrations
                             Bio = "",
                             ConsultationFee = 700m,
                             ContactNumber = "09173334444",
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 240, DateTimeKind.Utc).AddTicks(2054),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 391, DateTimeKind.Utc).AddTicks(8184),
                             DoctorCode = "DR-0002",
                             Email = "rbautista@procreate.ai",
                             FirstName = "Ramon",
@@ -708,14 +757,24 @@ namespace procreate_api.Migrations
                     b.Property<int>("DoctorId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("EndTime")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsAllDay")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("StartTime")
                         .IsRequired()
                         .HasColumnType("text");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DoctorId", "Date")
-                        .IsUnique();
+                    b.HasIndex("DoctorId", "Date");
 
                     b.ToTable("DoctorDaysOff");
                 });
@@ -907,21 +966,21 @@ namespace procreate_api.Migrations
                         new
                         {
                             Id = 1,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 364, DateTimeKind.Utc).AddTicks(6782),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 469, DateTimeKind.Utc).AddTicks(8787),
                             Description = "Gels, probe covers and paper",
                             Name = "Ultrasound Supplies"
                         },
                         new
                         {
                             Id = 2,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 365, DateTimeKind.Utc).AddTicks(885),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 470, DateTimeKind.Utc).AddTicks(1814),
                             Description = "Blood collection consumables",
                             Name = "Phlebotomy"
                         },
                         new
                         {
                             Id = 3,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 365, DateTimeKind.Utc).AddTicks(900),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 470, DateTimeKind.Utc).AddTicks(1820),
                             Description = "Dispensed medicines",
                             Name = "Pharmacy"
                         });
@@ -1015,7 +1074,7 @@ namespace procreate_api.Migrations
                             BrandName = "Aquasonic",
                             CategoryId = 1,
                             CostPrice = 180m,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 367, DateTimeKind.Utc).AddTicks(629),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 471, DateTimeKind.Utc).AddTicks(4581),
                             CurrentStock = 24,
                             Description = "",
                             Dosage = "",
@@ -1029,7 +1088,7 @@ namespace procreate_api.Migrations
                             SubUnit = "",
                             SupplierId = 1,
                             UnitOfMeasure = "Bottle",
-                            UpdatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 367, DateTimeKind.Utc).AddTicks(635)
+                            UpdatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 471, DateTimeKind.Utc).AddTicks(4583)
                         },
                         new
                         {
@@ -1037,7 +1096,7 @@ namespace procreate_api.Migrations
                             BrandName = "Fit One",
                             CategoryId = 1,
                             CostPrice = 5m,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(170),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 472, DateTimeKind.Utc).AddTicks(7068),
                             CurrentStock = 139,
                             Description = "",
                             Dosage = "",
@@ -1051,7 +1110,7 @@ namespace procreate_api.Migrations
                             SubUnit = "",
                             SupplierId = 1,
                             UnitOfMeasure = "Piece",
-                            UpdatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(180)
+                            UpdatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 472, DateTimeKind.Utc).AddTicks(7070)
                         },
                         new
                         {
@@ -1059,7 +1118,7 @@ namespace procreate_api.Migrations
                             BrandName = "Indoplas",
                             CategoryId = 2,
                             CostPrice = 25m,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(306),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 472, DateTimeKind.Utc).AddTicks(7085),
                             CurrentStock = 99,
                             Description = "",
                             Dosage = "",
@@ -1073,7 +1132,7 @@ namespace procreate_api.Migrations
                             SubUnit = "",
                             SupplierId = 1,
                             UnitOfMeasure = "Pack",
-                            UpdatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(307)
+                            UpdatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 472, DateTimeKind.Utc).AddTicks(7086)
                         },
                         new
                         {
@@ -1082,7 +1141,7 @@ namespace procreate_api.Migrations
                             CategoryId = 2,
                             ConversionFactor = 100,
                             CostPrice = 850m,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(317),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 472, DateTimeKind.Utc).AddTicks(7093),
                             CurrentStock = 6,
                             Description = "",
                             Dosage = "",
@@ -1096,7 +1155,7 @@ namespace procreate_api.Migrations
                             SubUnit = "Piece",
                             SupplierId = 1,
                             UnitOfMeasure = "Box",
-                            UpdatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(318)
+                            UpdatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 472, DateTimeKind.Utc).AddTicks(7094)
                         },
                         new
                         {
@@ -1105,7 +1164,7 @@ namespace procreate_api.Migrations
                             CategoryId = 3,
                             ConversionFactor = 100,
                             CostPrice = 150m,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(7573),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 472, DateTimeKind.Utc).AddTicks(9042),
                             CurrentStock = 0,
                             Description = "",
                             Dosage = "500mg",
@@ -1119,7 +1178,7 @@ namespace procreate_api.Migrations
                             SubUnit = "Tablet",
                             SupplierId = 2,
                             UnitOfMeasure = "Box",
-                            UpdatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(7578)
+                            UpdatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 472, DateTimeKind.Utc).AddTicks(9044)
                         },
                         new
                         {
@@ -1128,7 +1187,7 @@ namespace procreate_api.Migrations
                             CategoryId = 3,
                             ConversionFactor = 50,
                             CostPrice = 140m,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(9347),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 473, DateTimeKind.Utc).AddTicks(23),
                             CurrentStock = 0,
                             Description = "",
                             Dosage = "500mg",
@@ -1142,7 +1201,7 @@ namespace procreate_api.Migrations
                             SubUnit = "Capsule",
                             SupplierId = 2,
                             UnitOfMeasure = "Box",
-                            UpdatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(9349)
+                            UpdatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 473, DateTimeKind.Utc).AddTicks(24)
                         },
                         new
                         {
@@ -1151,7 +1210,7 @@ namespace procreate_api.Migrations
                             CategoryId = 3,
                             ConversionFactor = 30,
                             CostPrice = 150m,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(9361),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 473, DateTimeKind.Utc).AddTicks(33),
                             CurrentStock = 40,
                             Description = "",
                             Dosage = "50mg",
@@ -1165,7 +1224,7 @@ namespace procreate_api.Migrations
                             SubUnit = "Tablet",
                             SupplierId = 2,
                             UnitOfMeasure = "Box",
-                            UpdatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(9362)
+                            UpdatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 473, DateTimeKind.Utc).AddTicks(34)
                         },
                         new
                         {
@@ -1174,7 +1233,7 @@ namespace procreate_api.Migrations
                             CategoryId = 3,
                             ConversionFactor = 30,
                             CostPrice = 150m,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(9371),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 473, DateTimeKind.Utc).AddTicks(41),
                             CurrentStock = 4,
                             Description = "",
                             Dosage = "50mg",
@@ -1188,14 +1247,14 @@ namespace procreate_api.Migrations
                             SubUnit = "Tablet",
                             SupplierId = 2,
                             UnitOfMeasure = "Box",
-                            UpdatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(9371)
+                            UpdatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 473, DateTimeKind.Utc).AddTicks(42)
                         },
                         new
                         {
                             Id = 9,
                             BrandName = "Littmann",
                             CostPrice = 5000m,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(9379),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 473, DateTimeKind.Utc).AddTicks(48),
                             CurrentStock = 3,
                             Description = "",
                             Dosage = "",
@@ -1209,14 +1268,14 @@ namespace procreate_api.Migrations
                             SubUnit = "",
                             SupplierId = 1,
                             UnitOfMeasure = "Piece",
-                            UpdatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(9380)
+                            UpdatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 473, DateTimeKind.Utc).AddTicks(49)
                         },
                         new
                         {
                             Id = 10,
                             BrandName = "Omron",
                             CostPrice = 3200m,
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(9470),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 473, DateTimeKind.Utc).AddTicks(56),
                             CurrentStock = 2,
                             Description = "",
                             Dosage = "",
@@ -1230,7 +1289,7 @@ namespace procreate_api.Migrations
                             SubUnit = "",
                             SupplierId = 1,
                             UnitOfMeasure = "Piece",
-                            UpdatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 370, DateTimeKind.Utc).AddTicks(9510)
+                            UpdatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 473, DateTimeKind.Utc).AddTicks(75)
                         });
                 });
 
@@ -1313,6 +1372,58 @@ namespace procreate_api.Migrations
                     b.HasIndex("VisitId");
 
                     b.ToTable("LabOrders");
+                });
+
+            modelBuilder.Entity("ProCreateApi.Models.LabOrderImage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Caption")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("LabOrderId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PatientId")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("UploadedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UploadedBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int?>("UploadedByUserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LabOrderId");
+
+                    b.HasIndex("PatientId");
+
+                    b.ToTable("LabOrderImages");
                 });
 
             modelBuilder.Entity("ProCreateApi.Models.LabResult", b =>
@@ -2584,6 +2695,9 @@ namespace procreate_api.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("DiagnosesJson")
                         .IsRequired()
                         .HasColumnType("text");
@@ -2591,6 +2705,16 @@ namespace procreate_api.Migrations
                     b.Property<string>("HistoryOfPresentIllness")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("LastEditedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("LastEditedBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int?>("LastEditedByUserId")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Mode")
                         .IsRequired()
@@ -2663,45 +2787,45 @@ namespace procreate_api.Migrations
                         {
                             Id = 1,
                             BatchNumber = "GEL-A10",
-                            ExpiryDate = new DateTime(2027, 2, 9, 0, 0, 0, 0, DateTimeKind.Local),
+                            ExpiryDate = new DateTime(2027, 2, 23, 0, 0, 0, 0, DateTimeKind.Local),
                             ExpiryNoticeStage = 0,
                             InventoryItemId = 1,
                             QuantityReceived = 24,
                             QuantityRemaining = 24,
-                            ReceivedAt = new DateTime(2026, 11, 21, 15, 6, 50, 372, DateTimeKind.Utc).AddTicks(6678)
+                            ReceivedAt = new DateTime(2026, 12, 5, 14, 0, 1, 474, DateTimeKind.Utc).AddTicks(2084)
                         },
                         new
                         {
                             Id = 2,
                             BatchNumber = "EDTA-2411",
-                            ExpiryDate = new DateTime(2026, 12, 16, 0, 0, 0, 0, DateTimeKind.Local),
+                            ExpiryDate = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
                             ExpiryNoticeStage = 0,
                             InventoryItemId = 4,
                             QuantityReceived = 6,
                             QuantityRemaining = 6,
-                            ReceivedAt = new DateTime(2026, 11, 21, 15, 6, 50, 381, DateTimeKind.Utc).AddTicks(8702)
+                            ReceivedAt = new DateTime(2026, 12, 5, 14, 0, 1, 481, DateTimeKind.Utc).AddTicks(972)
                         },
                         new
                         {
                             Id = 3,
                             BatchNumber = "AML-2402",
-                            ExpiryDate = new DateTime(2026, 11, 6, 0, 0, 0, 0, DateTimeKind.Local),
+                            ExpiryDate = new DateTime(2026, 11, 20, 0, 0, 0, 0, DateTimeKind.Local),
                             ExpiryNoticeStage = 0,
                             InventoryItemId = 7,
                             QuantityReceived = 40,
                             QuantityRemaining = 40,
-                            ReceivedAt = new DateTime(2026, 11, 21, 15, 6, 50, 381, DateTimeKind.Utc).AddTicks(8825)
+                            ReceivedAt = new DateTime(2026, 12, 5, 14, 0, 1, 481, DateTimeKind.Utc).AddTicks(1281)
                         },
                         new
                         {
                             Id = 4,
                             BatchNumber = "LOS-2603",
-                            ExpiryDate = new DateTime(2027, 1, 10, 0, 0, 0, 0, DateTimeKind.Local),
+                            ExpiryDate = new DateTime(2027, 1, 24, 0, 0, 0, 0, DateTimeKind.Local),
                             ExpiryNoticeStage = 0,
                             InventoryItemId = 8,
                             QuantityReceived = 4,
                             QuantityRemaining = 4,
-                            ReceivedAt = new DateTime(2026, 11, 21, 15, 6, 50, 381, DateTimeKind.Utc).AddTicks(8834)
+                            ReceivedAt = new DateTime(2026, 12, 5, 14, 0, 1, 481, DateTimeKind.Utc).AddTicks(1291)
                         });
                 });
 
@@ -2800,7 +2924,7 @@ namespace procreate_api.Migrations
                             Address = "",
                             ContactNumber = "09171230000",
                             ContactPerson = "Ana Villanueva",
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 365, DateTimeKind.Utc).AddTicks(4631),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 470, DateTimeKind.Utc).AddTicks(5052),
                             Email = "sales@medgrocer.example",
                             IsActive = true,
                             Name = "MedGrocer Supply Co."
@@ -2811,7 +2935,7 @@ namespace procreate_api.Migrations
                             Address = "",
                             ContactNumber = "09281234444",
                             ContactPerson = "Mark Tan",
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 366, DateTimeKind.Utc).AddTicks(5768),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 471, DateTimeKind.Utc).AddTicks(1231),
                             Email = "orders@zuellig.example",
                             IsActive = true,
                             Name = "Zuellig Pharma"
@@ -3014,7 +3138,7 @@ namespace procreate_api.Migrations
                         {
                             Id = 1,
                             Code = "APE",
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 386, DateTimeKind.Utc).AddTicks(9580),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 483, DateTimeKind.Utc).AddTicks(4710),
                             Description = "Routine yearly check-up battery",
                             IsActive = true,
                             Name = "Annual Physical Exam"
@@ -3023,7 +3147,7 @@ namespace procreate_api.Migrations
                         {
                             Id = 2,
                             Code = "PREEMP",
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 387, DateTimeKind.Utc).AddTicks(4626),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 483, DateTimeKind.Utc).AddTicks(7286),
                             Description = "Standard pre-employment screening",
                             IsActive = true,
                             Name = "Pre-Employment"
@@ -3032,7 +3156,7 @@ namespace procreate_api.Migrations
                         {
                             Id = 3,
                             Code = "CHEM",
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 387, DateTimeKind.Utc).AddTicks(4635),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 483, DateTimeKind.Utc).AddTicks(7292),
                             Description = "Fasting blood sugar, creatinine and uric acid",
                             IsActive = true,
                             Name = "Basic Chemistry"
@@ -3041,7 +3165,7 @@ namespace procreate_api.Migrations
                         {
                             Id = 4,
                             Code = "HEMA",
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 50, 387, DateTimeKind.Utc).AddTicks(4639),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 483, DateTimeKind.Utc).AddTicks(7294),
                             Description = "Complete blood count",
                             IsActive = true,
                             Name = "Hematology"
@@ -3371,7 +3495,7 @@ namespace procreate_api.Migrations
                             Id = 1,
                             Address = "",
                             ContactNumber = "",
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 47, 857, DateTimeKind.Utc).AddTicks(2824),
+                            CreatedAt = new DateTime(2026, 12, 5, 13, 59, 59, 293, DateTimeKind.Utc).AddTicks(1860),
                             Email = "admin@procreate.ai",
                             FirstName = "System",
                             FullName = "System Administrator",
@@ -3379,7 +3503,7 @@ namespace procreate_api.Migrations
                             LastName = "Administrator",
                             MiddleName = "",
                             MustChangePassword = false,
-                            PasswordHash = "$2a$11$DpqkF57XM0XbHrHP6Q2cIOP/ZvNKCMvUIK9maEXyFGoJ5REYRN0Jy",
+                            PasswordHash = "$2a$11$5iqCXGMT6ZLm8Ds.dSMHYe.HUMGLFjzrAqk1vbmBGAXNe/bPryvOS",
                             Role = "Admin",
                             Sex = "",
                             Suffix = "",
@@ -3390,7 +3514,7 @@ namespace procreate_api.Migrations
                             Id = 2,
                             Address = "",
                             ContactNumber = "",
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 49, 282, DateTimeKind.Utc).AddTicks(4283),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 0, 259, DateTimeKind.Utc).AddTicks(6924),
                             Email = "cashier@procreate.ai",
                             FirstName = "John",
                             FullName = "John Doe",
@@ -3398,7 +3522,7 @@ namespace procreate_api.Migrations
                             LastName = "Doe",
                             MiddleName = "",
                             MustChangePassword = false,
-                            PasswordHash = "$2a$11$MQ4iQi9F.9mlNlJpY59opO7dx2cIJBLmGn3ClS.h57XN3Ycx/WTF2",
+                            PasswordHash = "$2a$11$ZvlK9wFXs.LvJKyGtebRj.kDLv4gvnDKfOzVFgs9khgbRB8xmt1UC",
                             Role = "Cashier",
                             Sex = "",
                             Suffix = "",
@@ -3409,7 +3533,7 @@ namespace procreate_api.Migrations
                             Id = 3,
                             Address = "",
                             ContactNumber = "",
-                            CreatedAt = new DateTime(2026, 11, 21, 15, 6, 49, 776, DateTimeKind.Utc).AddTicks(6695),
+                            CreatedAt = new DateTime(2026, 12, 5, 14, 0, 1, 34, DateTimeKind.Utc).AddTicks(9535),
                             Email = "mlopez@procreate.ai",
                             FirstName = "Maria",
                             FullName = "Dr. Maria Lopez",
@@ -3417,7 +3541,7 @@ namespace procreate_api.Migrations
                             LastName = "Lopez",
                             MiddleName = "",
                             MustChangePassword = false,
-                            PasswordHash = "$2a$11$8K7R5IWE1orW.l.UZO2y4e2rZW9A0Y0g0HssOUItGFK9P1RzhuqDa",
+                            PasswordHash = "$2a$11$Os99KFzEpu1oP7HXf/edROqI9zn0mDBw8z7xANyypQgTCDBjOQs0.",
                             Role = "Doctor",
                             Sex = "",
                             Suffix = "",
@@ -3642,6 +3766,17 @@ namespace procreate_api.Migrations
                     b.Navigation("LabTest");
 
                     b.Navigation("Visit");
+                });
+
+            modelBuilder.Entity("ProCreateApi.Models.LabOrderImage", b =>
+                {
+                    b.HasOne("ProCreateApi.Models.LabOrder", "LabOrder")
+                        .WithMany()
+                        .HasForeignKey("LabOrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("LabOrder");
                 });
 
             modelBuilder.Entity("ProCreateApi.Models.LabResult", b =>

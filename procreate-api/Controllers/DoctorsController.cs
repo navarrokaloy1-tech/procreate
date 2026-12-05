@@ -1,4 +1,7 @@
 using ProCreateApi.Data;
+using ProCreateApi.Services.Audit;
+using ProCreateApi.Services.Auth;
+using ProCreateApi.Services.Scheduling;
 using ProCreateApi.Services.Search;
 using ProCreateApi.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -11,8 +14,15 @@ namespace ProCreateApi.Controllers;
 public class DoctorsController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly DoctorAvailability _availability;
+    private readonly AuditTrail _audit;
 
-    public DoctorsController(AppDbContext db) { _db = db; }
+    public DoctorsController(AppDbContext db, DoctorAvailability availability, AuditTrail audit)
+    {
+        _db = db;
+        _availability = availability;
+        _audit = audit;
+    }
 
     public record DoctorListDto(
         int Id, string DoctorCode, string FullName, string Specialty, string SubSpecialty,
@@ -22,8 +32,27 @@ public class DoctorsController : ControllerBase
 
     public record ScheduleDto(int DayOfWeek, bool IsAvailable, string StartTime, string EndTime);
 
-    public record DayOffDto(int Id, DateTime Date, string Reason);
-    public record DayOffRequest(DateTime Date, string? Reason);
+    /// <summary>
+    /// One blocked period. <paramref name="IsAllDay"/> true means the whole
+    /// date, which is what every day off meant before part-days existed, and
+    /// is what rows written back then still report. Otherwise the window runs
+    /// from <paramref name="StartTime"/> to <paramref name="EndTime"/>,
+    /// wall-clock "HH:mm" in clinic time, as the weekly schedule stores them.
+    /// </summary>
+    public record DayOffDto(
+        int Id, DateTime Date, string Reason,
+        bool IsAllDay, string StartTime, string EndTime, string Window);
+
+    public record DayOffRequest(
+        DateTime Date, string? Reason, bool IsAllDay = true,
+        string? StartTime = null, string? EndTime = null);
+
+    /// <summary>An appointment already booked inside a block somebody is setting.</summary>
+    public record DayOffConflictDto(
+        int Id, string AppointmentCode, DateTime ScheduledAt, string PatientName, string Status);
+
+    private static DayOffDto ToDto(DoctorDayOff d) =>
+        new(d.Id, d.Date, d.Reason, d.IsAllDay, d.StartTime, d.EndTime, d.Window());
 
     public record DoctorDetailDto(
         int Id, string DoctorCode, string FirstName, string MiddleName, string LastName,
@@ -117,38 +146,134 @@ public class DoctorsController : ControllerBase
         var query = _db.DoctorDaysOff.Where(d => d.DoctorId == id);
         if (!includePast) query = query.Where(d => d.Date >= from);
 
-        var days = await query
+        var rows = await query.ToListAsync();
+
+        // Whole-day blocks lead each date, then the windows in clock order.
+        var days = rows
             .OrderBy(d => d.Date)
-            .Select(d => new DayOffDto(d.Id, d.Date, d.Reason))
-            .ToListAsync();
+            .ThenByDescending(d => d.IsAllDay)
+            .ThenBy(d => d.StartTime, StringComparer.Ordinal)
+            .Select(ToDto)
+            .ToList();
 
         return Ok(new { total = days.Count, data = days });
     }
 
+    /// <summary>
+    /// Blocks a doctor out - for a whole date, or for a window of one.
+    ///
+    /// A part-day block leaves the rest of the date bookable, and several can
+    /// sit on the same date as long as they do not overlap. Appointments
+    /// already booked inside the window are reported back rather than touched:
+    /// an appointment is an arrangement with a patient, and this system does
+    /// not cancel one on somebody's behalf. Pass <c>force=true</c> once the
+    /// desk has seen the list and still wants the block.
+    /// </summary>
     [HttpPost("{id:int}/days-off")]
-    public async Task<IActionResult> AddDayOff(int id, [FromBody] DayOffRequest request)
+    public async Task<IActionResult> AddDayOff(
+        int id, [FromBody] DayOffRequest request, [FromQuery] bool force = false)
     {
         if (!await _db.Doctors.AnyAsync(d => d.Id == id))
             return NotFound(new { message = "Doctor not found." });
 
         var date = request.Date.Date;
-        if (date == default)
-            return BadRequest(new { message = "A date is required." });
+        var isAllDay = request.IsAllDay;
+        var start = isAllDay ? string.Empty : ClockTime.Normalise(request.StartTime);
+        var end = isAllDay ? string.Empty : ClockTime.Normalise(request.EndTime);
 
-        if (await _db.DoctorDaysOff.AnyAsync(d => d.DoctorId == id && d.Date == date))
-            return Conflict(new { message = "That date is already blocked out for this doctor." });
+        var refusal = await _availability.ValidateAsync(id, date, isAllDay, start, end);
+        if (refusal is not null)
+            return refusal.IsConflict
+                ? Conflict(new { message = refusal.Message })
+                : BadRequest(new { message = refusal.Message });
+
+        var conflicts = await _availability
+            .ConflictingAppointmentsAsync(id, date, isAllDay, start, end);
+
+        if (conflicts.Count > 0 && !force)
+            return Conflict(new
+            {
+                message = conflicts.Count == 1
+                    ? "One appointment is already booked in that period. Move or cancel it, or confirm to block the time anyway."
+                    : $"{conflicts.Count} appointments are already booked in that period. Move or cancel them, or confirm to block the time anyway.",
+                requiresConfirmation = true,
+                conflicts = conflicts.Select(ToConflictDto).ToList()
+            });
 
         var dayOff = new DoctorDayOff
         {
             DoctorId = id,
             Date = date,
             Reason = request.Reason?.Trim() ?? string.Empty,
+            IsAllDay = isAllDay,
+            StartTime = start,
+            EndTime = end,
         };
 
         _db.DoctorDaysOff.Add(dayOff);
         await _db.SaveChangesAsync();
 
-        return Ok(new DayOffDto(dayOff.Id, dayOff.Date, dayOff.Reason));
+        _audit.Record(User, AuditEntities.DoctorDayOff, dayOff.Id, AuditActions.Created,
+            $"Doctor {id} blocked out on {date:yyyy-MM-dd} ({dayOff.Window()}).");
+        await _db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            dayOff = ToDto(dayOff),
+            conflicts = conflicts.Select(ToConflictDto).ToList()
+        });
+    }
+
+    /// <summary>Changes a blocked period - its date, its window, or its reason.</summary>
+    [HttpPut("{id:int}/days-off/{dayOffId:int}")]
+    public async Task<IActionResult> UpdateDayOff(
+        int id, int dayOffId, [FromBody] DayOffRequest request, [FromQuery] bool force = false)
+    {
+        var dayOff = await _db.DoctorDaysOff
+            .FirstOrDefaultAsync(d => d.Id == dayOffId && d.DoctorId == id);
+
+        if (dayOff is null) return NotFound(new { message = "That blocked period no longer exists." });
+
+        var date = request.Date.Date;
+        var isAllDay = request.IsAllDay;
+        var start = isAllDay ? string.Empty : ClockTime.Normalise(request.StartTime);
+        var end = isAllDay ? string.Empty : ClockTime.Normalise(request.EndTime);
+
+        var refusal = await _availability.ValidateAsync(id, date, isAllDay, start, end, dayOff.Id);
+        if (refusal is not null)
+            return refusal.IsConflict
+                ? Conflict(new { message = refusal.Message })
+                : BadRequest(new { message = refusal.Message });
+
+        var conflicts = await _availability
+            .ConflictingAppointmentsAsync(id, date, isAllDay, start, end);
+
+        if (conflicts.Count > 0 && !force)
+            return Conflict(new
+            {
+                message = conflicts.Count == 1
+                    ? "One appointment is already booked in that period. Move or cancel it, or confirm to block the time anyway."
+                    : $"{conflicts.Count} appointments are already booked in that period. Move or cancel them, or confirm to block the time anyway.",
+                requiresConfirmation = true,
+                conflicts = conflicts.Select(ToConflictDto).ToList()
+            });
+
+        dayOff.Date = date;
+        dayOff.IsAllDay = isAllDay;
+        dayOff.StartTime = start;
+        dayOff.EndTime = end;
+        dayOff.Reason = request.Reason?.Trim() ?? string.Empty;
+
+        _audit.Record(User, AuditEntities.DoctorDayOff, dayOff.Id, AuditActions.Updated,
+            $"Doctor {id} blocked period changed to {date:yyyy-MM-dd} ({dayOff.Window()}).");
+
+        await _db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            dayOff = ToDto(dayOff),
+            conflicts = conflicts.Select(ToConflictDto).ToList()
+        });
     }
 
     [HttpDelete("{id:int}/days-off/{dayOffId:int}")]
@@ -159,10 +284,18 @@ public class DoctorsController : ControllerBase
 
         if (dayOff is null) return NotFound();
 
+        _audit.Record(User, AuditEntities.DoctorDayOff, dayOff.Id, AuditActions.Deleted,
+            $"Doctor {id} block on {dayOff.Date:yyyy-MM-dd} ({dayOff.Window()}) removed.");
+
         _db.DoctorDaysOff.Remove(dayOff);
         await _db.SaveChangesAsync();
         return NoContent();
     }
+
+    private static DayOffConflictDto ToConflictDto(Appointment a) =>
+        new(a.Id, a.AppointmentCode, a.ScheduledAt,
+            a.Patient is null ? string.Empty : PatientNames.Listing(a.Patient),
+            a.Status);
 
     /// <summary>Distinct specialties present in the data, for the filter dropdown.</summary>
     [HttpGet("specialties")]

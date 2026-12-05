@@ -47,6 +47,8 @@ public class AppDbContext : DbContext
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<StockBatch> StockBatches => Set<StockBatch>();
     public DbSet<TestInventoryItem> TestInventoryItems => Set<TestInventoryItem>();
+    public DbSet<LabOrderImage> LabOrderImages => Set<LabOrderImage>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -297,8 +299,9 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<SoapAttachment>().HasIndex(a => a.SoapNoteId);
 
-        // A doctor's days off go with the doctor, and a date is only ever set
-        // once per doctor — a second entry for the same day would mean nothing.
+        // A doctor's days off go with the doctor. The date is indexed but no
+        // longer unique: a doctor can be out for part of a morning and part of
+        // an afternoon, which is two rows against the same day.
         modelBuilder.Entity<DoctorDayOff>()
             .HasOne(d => d.Doctor)
             .WithMany()
@@ -306,8 +309,27 @@ public class AppDbContext : DbContext
             .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<DoctorDayOff>()
-            .HasIndex(d => new { d.DoctorId, d.Date })
-            .IsUnique();
+            .HasIndex(d => new { d.DoctorId, d.Date });
+
+        // An order's images go with the order, as a note's files go with the
+        // note. Both reads and the access check go through the order, and the
+        // patient id on the row is what stops one chart's image being served
+        // under another's.
+        modelBuilder.Entity<LabOrderImage>()
+            .HasOne(i => i.LabOrder)
+            .WithMany()
+            .HasForeignKey(i => i.LabOrderId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<LabOrderImage>().HasIndex(i => i.LabOrderId);
+        modelBuilder.Entity<LabOrderImage>().HasIndex(i => i.PatientId);
+
+        // The audit trail has no foreign keys by design: an entry has to
+        // outlive the record it describes, and a cascade would delete the
+        // evidence along with the note.
+        modelBuilder.Entity<AuditLog>()
+            .HasIndex(a => new { a.EntityType, a.EntityId });
+        modelBuilder.Entity<AuditLog>().HasIndex(a => a.CreatedAt);
 
         // One entry per closed date, clinic-wide.
         modelBuilder.Entity<ClinicHoliday>().HasIndex(h => h.Date).IsUnique();

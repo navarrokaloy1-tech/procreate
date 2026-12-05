@@ -21,16 +21,11 @@ public class UsersController : ControllerBase
     private static readonly TimeSpan OnlineWindow = TimeSpan.FromMinutes(15);
 
     /// <summary>
-    /// Roles the console understands. The sidebar is filtered on these exact
-    /// strings, so a role outside this set would leave its holder with no nav.
+    /// Roles the console understands - see <see cref="Roles"/>, which the
+    /// authorisation attributes read from too, so the account screen and the
+    /// rules cannot offer different sets.
     /// </summary>
-    private static readonly Dictionary<string, string> RoleLabels = new()
-    {
-        ["Admin"] = "Clinic Administrator",
-        ["Doctor"] = "Doctor",
-        ["Staff"] = "Staff",
-        ["Cashier"] = "Cashier"
-    };
+    private static IReadOnlyDictionary<string, string> RoleLabels => Roles.Labels;
 
     private readonly AppDbContext _db;
     public UsersController(AppDbContext db) => _db = db;
@@ -203,7 +198,7 @@ public class UsersController : ControllerBase
         if (string.IsNullOrWhiteSpace(r.FirstName)) return "A first name is required.";
         if (string.IsNullOrWhiteSpace(r.Email)) return "An email address is required.";
         if (!r.Email.Contains('@')) return "Enter a valid email address.";
-        if (!RoleLabels.ContainsKey(r.Role ?? "")) return "Choose a valid role.";
+        if (!Roles.IsKnown(r.Role)) return "Choose a valid role.";
         return null;
     }
 

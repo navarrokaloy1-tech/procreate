@@ -113,7 +113,27 @@ export interface SoapNote {
   plan: string;
   diagnoses: SoapDiagnosis[];
   createdBy: string;
+  /** The account that wrote it. Null on notes written before it was stored. */
+  createdByUserId: number | null;
   createdAt: string;
+
+  /** When the note was last saved as an edit. Null until it has been. */
+  lastEditedAt: string | null;
+  lastEditedBy: string;
+
+  /** Whether the note has ever been saved as an edit. */
+  isEdited: boolean;
+  /**
+   * Whether the chart shows "Edited" beside the date. True when an edit was
+   * saved within 24 hours of the ORIGINAL creation - the server decides, so
+   * every screen agrees.
+   */
+  showEditedMarker: boolean;
+
+  /** What the signed-in account may do. The API enforces both regardless. */
+  canEdit: boolean;
+  canDelete: boolean;
+
   /** Scans, photographs and PDFs filed with the note. */
   attachments: SoapAttachment[];
 }
@@ -360,7 +380,19 @@ export class PatientDetailComponent implements OnInit {
     this.cdr.markForCheck();
   }
 
+  /**
+   * Whether this account may edit the patient's personal information.
+   *
+   * Secretaries only - the front desk owns the demographic record. The API
+   * refuses anyone else outright; this is what keeps the button from being
+   * offered in the first place.
+   */
+  get canEditPersonalInfo(): boolean {
+    return this.auth.isSecretary;
+  }
+
   editPatient(): void {
+    if (!this.canEditPersonalInfo) return;
     this.isFormOpen = true;
   }
 
@@ -537,10 +569,21 @@ export class PatientDetailComponent implements OnInit {
   }
 
   editSoapNote(note: SoapNote): void {
+    if (!note.canEdit) return;
+    this.router.navigate(['/app/patients', this.patientId, 'soap', note.id]);
+  }
+
+  /**
+   * Opening a note nobody may edit still has to show it, so the row body
+   * reads it rather than editing it.
+   */
+  viewSoapNote(note: SoapNote): void {
     this.router.navigate(['/app/patients', this.patientId, 'soap', note.id]);
   }
 
   async deleteSoapNote(note: SoapNote): Promise<void> {
+    if (!note.canDelete) return;
+
     const confirmed = await this.confirm.ask({
       title: 'Delete SOAP note',
       message: `Delete the note from ${new Date(note.noteDate).toLocaleDateString()}?`,
@@ -554,8 +597,9 @@ export class PatientDetailComponent implements OnInit {
         this.loadChart();
         this.cdr.markForCheck();
       },
-      error: () => {
-        this.toast.error('Failed to delete the note. Please try again.');
+      error: (err) => {
+        this.toast.error(
+          err?.error?.message ?? 'Failed to delete the note. Please try again.');
         this.cdr.markForCheck();
       },
     });

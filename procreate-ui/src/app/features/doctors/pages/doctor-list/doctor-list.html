@@ -487,59 +487,139 @@
           />
         </div>
 
-        <!-- Dates that override the week above: leave, a conference, a
-             hospital duty. Saved as they are added, because a day off is a
-             fact about the diary rather than a draft. -->
+        <!-- Periods that override the week above: leave, a conference, a
+             hospital duty. A block covers the whole date, or a window of one
+             the way an out-of-office entry does - a round from nine to eleven
+             leaves the afternoon bookable. Saved as they are added, because a
+             block is a fact about the diary rather than a draft. -->
         <p class="form-section">
           <span class="form-section__dot"></span>
-          Days Off
+          Days Off &amp; Out of Office
         </p>
 
         <p class="text-muted mb-3" *ngIf="!editingId">
-          Save the doctor first, then their days off can be blocked out here.
+          Save the doctor first, then their time away can be blocked out here.
         </p>
 
         <ng-container *ngIf="editingId">
           <p class="text-muted mb-3">
-            Booking is refused on these dates whatever the weekly schedule says.
+            Booking is refused in these periods whatever the weekly schedule
+            says. Leave All day ticked to block the whole date, or untick it to
+            block only part of one.
           </p>
 
           <div class="alert alert-danger" *ngIf="dayOffError">{{ dayOffError }}</div>
 
-          <div class="day-off-add">
-            <input
-              type="date"
-              class="form-control"
-              [(ngModel)]="dayOffForm.date"
-              aria-label="Date to block out"
-            />
-            <input
-              type="text"
-              class="form-control"
-              placeholder="Reason (optional) — leave, conference..."
-              [(ngModel)]="dayOffForm.reason"
-              aria-label="Reason"
-            />
+          <!-- Appointments already in the window. Listed so the desk can move
+               or cancel them; nothing here touches them. -->
+          <div class="alert alert-warning day-off-conflicts" *ngIf="dayOffConflicts.length > 0">
+            <p class="day-off-conflicts__title">
+              Already booked in that period
+            </p>
+            <ul class="day-off-conflicts__list">
+              <li *ngFor="let clash of dayOffConflicts">
+                {{ clash.scheduledAt | date: 'MMM d, y, h:mm a' }}
+                &middot; {{ clash.patientName || clash.appointmentCode }}
+                <span class="pill">{{ clash.status }}</span>
+              </li>
+            </ul>
+            <p class="day-off-conflicts__note">
+              Nothing is cancelled. Move or cancel them from the calendar, or
+              block the time anyway and leave them as they are.
+            </p>
             <button
               type="button"
-              class="btn btn-secondary"
-              (click)="addDayOff()"
-              [disabled]="isSavingDayOff || !dayOffForm.date"
+              class="btn btn-sm btn-warning"
+              (click)="confirmDayOffOverAppointments()"
+              [disabled]="isSavingDayOff"
             >
-              <app-icon name="plus" [size]="14"></app-icon>
-              Block out
+              Block the time anyway
             </button>
+          </div>
+
+          <div class="day-off-form">
+            <div class="day-off-form__row">
+              <input
+                type="date"
+                class="form-control"
+                [(ngModel)]="dayOffForm.date"
+                aria-label="Date to block out"
+              />
+              <label class="day-off-form__all-day">
+                <input
+                  type="checkbox"
+                  [(ngModel)]="dayOffForm.isAllDay"
+                  (ngModelChange)="onAllDayChange()"
+                />
+                <span>All day</span>
+              </label>
+            </div>
+
+            <div class="day-off-form__row" *ngIf="!dayOffForm.isAllDay">
+              <input
+                type="time"
+                class="form-control"
+                [(ngModel)]="dayOffForm.startTime"
+                aria-label="Start time"
+              />
+              <span class="day-off-form__to">to</span>
+              <input
+                type="time"
+                class="form-control"
+                [(ngModel)]="dayOffForm.endTime"
+                aria-label="End time"
+              />
+            </div>
+
+            <p class="form-hint" *ngIf="dayOffWindowHint">{{ dayOffWindowHint }}</p>
+
+            <div class="day-off-form__row">
+              <input
+                type="text"
+                class="form-control"
+                placeholder="Reason (optional) — leave, conference, hospital round..."
+                [(ngModel)]="dayOffForm.reason"
+                aria-label="Reason"
+              />
+              <button
+                type="button"
+                class="btn btn-secondary"
+                (click)="saveDayOff()"
+                [disabled]="isSavingDayOff || !canSaveDayOff"
+              >
+                <app-icon [name]="editingDayOffId ? 'save' : 'plus'" [size]="14"></app-icon>
+                {{ editingDayOffId ? 'Save changes' : 'Block out' }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary"
+                *ngIf="editingDayOffId"
+                (click)="resetDayOffForm()"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
 
           <div class="day-off-row" *ngFor="let day of daysOff">
             <app-icon name="calendar" [size]="15"></app-icon>
             <span class="day-off-row__date">{{ day.date | date: 'EEEE, MMMM d, y' }}</span>
+            <span class="pill" [class.pill--info]="!day.isAllDay">{{ day.window }}</span>
             <span class="note-text" *ngIf="day.reason">{{ day.reason }}</span>
+            <button
+              type="button"
+              class="table-actions__btn"
+              (click)="editDayOff(day)"
+              [attr.aria-label]="'Edit the block on ' + day.date"
+              title="Edit"
+            >
+              <app-icon name="edit" [size]="15"></app-icon>
+            </button>
             <button
               type="button"
               class="table-actions__btn table-actions__btn--danger"
               (click)="removeDayOff(day.id)"
-              [attr.aria-label]="'Remove ' + day.date"
+              [attr.aria-label]="'Remove the block on ' + day.date"
               title="Remove"
             >
               <app-icon name="trash" [size]="15"></app-icon>
@@ -547,7 +627,7 @@
           </div>
 
           <p class="text-muted" *ngIf="daysOff.length === 0">
-            No days blocked out ahead.
+            No time blocked out ahead.
           </p>
         </ng-container>
       </ng-container>

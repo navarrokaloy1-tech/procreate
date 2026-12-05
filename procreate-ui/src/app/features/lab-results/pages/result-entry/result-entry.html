@@ -64,7 +64,7 @@
       </div>
       <div class="info-card__body">
         <div class="cell-user">
-          <span class="avatar avatar--lg">{{ initials(order.patient.name) }}</span>
+          <span class="avatar avatar--lg">{{ initials(order.patient) }}</span>
           <span class="cell-user__body">
             <a href="javascript:void(0)" class="cell-user__name cell-link" (click)="openPatient()">
               {{ order.patient.name }}
@@ -295,6 +295,135 @@
         </button>
       </div>
     </div>
+
+    <!-- Images filed against this study. Imaging and Heart Station work off
+         pictures, and so do IUI and semen analysis in the laboratory; every
+         other test has nothing to show here, so the card is not drawn. -->
+    <div class="info-card" *ngIf="allowsImages">
+      <div class="info-card__head">
+        <div>
+          <h3 class="info-card__title">
+            <app-icon name="scan" [size]="17"></app-icon>
+            Images
+          </h3>
+          <p class="info-card__sub">
+            {{ images.length }} saved<ng-container *ngIf="stagedImages.length">
+              &middot; {{ stagedImages.length }} to upload</ng-container>
+          </p>
+        </div>
+      </div>
+
+      <div class="info-card__body">
+        <div class="alert alert-danger" *ngIf="imageError">{{ imageError }}</div>
+
+        <!-- Saved images. They survive every re-save of the reading. -->
+        <div class="image-grid" *ngIf="images.length > 0">
+          <figure class="image-tile" *ngFor="let image of images">
+            <button
+              type="button"
+              class="image-tile__open"
+              (click)="openImage(image)"
+              [attr.aria-label]="'View ' + image.fileName"
+            >
+              <img
+                *ngIf="imageUrl(image)"
+                [src]="imageUrl(image)"
+                [alt]="image.caption || image.fileName"
+              />
+              <span class="image-tile__placeholder" *ngIf="!imageUrl(image)">
+                <app-icon name="scan" [size]="20"></app-icon>
+              </span>
+            </button>
+            <figcaption class="image-tile__meta">
+              <span class="image-tile__name">{{ image.fileName }}</span>
+              <span class="image-tile__sub">
+                {{ imageSize(image.sizeBytes) }}
+                <ng-container *ngIf="image.uploadedBy">
+                  &middot; {{ image.uploadedBy }}
+                </ng-container>
+              </span>
+            </figcaption>
+            <button
+              *ngIf="canEditImages"
+              type="button"
+              class="table-actions__btn table-actions__btn--danger image-tile__remove"
+              (click)="removeImage(image)"
+              [attr.aria-label]="'Remove ' + image.fileName"
+              title="Remove image"
+            >
+              <app-icon name="trash" [size]="15"></app-icon>
+            </button>
+          </figure>
+        </div>
+
+        <!-- Chosen but not yet sent. They go up when the reading is saved,
+             and can be taken back out before then. -->
+        <div class="image-grid image-grid--staged" *ngIf="stagedImages.length > 0">
+          <figure class="image-tile image-tile--staged" *ngFor="let item of stagedImages; let i = index">
+            <span class="image-tile__open">
+              <img [src]="item.url" [alt]="item.file.name" />
+            </span>
+            <figcaption class="image-tile__meta">
+              <span class="image-tile__name">{{ item.file.name }}</span>
+              <span class="image-tile__sub">
+                {{ imageSize(item.file.size) }} &middot; not uploaded yet
+              </span>
+            </figcaption>
+            <button
+              type="button"
+              class="table-actions__btn table-actions__btn--danger image-tile__remove"
+              (click)="removeStagedImage(i)"
+              [attr.aria-label]="'Remove ' + item.file.name"
+              title="Remove before saving"
+            >
+              <app-icon name="x" [size]="15"></app-icon>
+            </button>
+          </figure>
+        </div>
+
+        <label class="upload__drop" *ngIf="canEditImages">
+          <input
+            type="file"
+            multiple
+            [accept]="acceptedImageTypes"
+            (change)="onImagesChosen($event)"
+            [disabled]="isSaving"
+          />
+          <app-icon name="upload" [size]="20"></app-icon>
+          <span class="upload__drop__label">Import Image</span>
+          <span class="upload__drop__hint">
+            JPG, JPEG or PNG &middot; up to {{ maxImageMb }} MB each
+          </span>
+          <span class="upload__drop__hint">
+            Images are saved with the reading, against this patient and study
+          </span>
+        </label>
+
+        <p class="text-muted" *ngIf="images.length === 0 && stagedImages.length === 0">
+          No images on this study yet.
+        </p>
+
+        <p class="text-muted" *ngIf="imageProgress">Uploading {{ imageProgress }}...</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Looking at one image. Stays on the page so the reading is still behind it. -->
+<div class="modal-backdrop viewer" *ngIf="viewingImage" (click)="closeImage()">
+  <div class="viewer__sheet" (click)="$event.stopPropagation()">
+    <header class="viewer__head">
+      <span class="viewer__title">{{ viewingImage.fileName }}</span>
+      <button type="button" class="modal-sheet__close" (click)="closeImage()" aria-label="Close">
+        <app-icon name="x" [size]="18"></app-icon>
+      </button>
+    </header>
+    <div class="viewer__stage">
+      <img class="viewer__image" [src]="imageUrl(viewingImage)" [alt]="viewingImage.fileName" />
+    </div>
+    <footer class="viewer__foot">
+      <span class="viewer__meta">{{ imageSize(viewingImage.sizeBytes) }}</span>
+    </footer>
   </div>
 </div>
 

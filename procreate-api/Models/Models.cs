@@ -563,10 +563,84 @@ public class DoctorDayOff
     public int Id { get; set; }
     public int DoctorId { get; set; }
     public Doctor Doctor { get; set; } = null!;
-    /// <summary>Date only; the time of day is never used.</summary>
+    /// <summary>The date blocked out. The time of day lives in the fields below.</summary>
     public DateTime Date { get; set; }
     public string Reason { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// True for the whole date, which is what a day off has always meant, and
+    /// the default - so every row written before part-days existed still reads
+    /// as a full day.
+    /// </summary>
+    public bool IsAllDay { get; set; } = true;
+
+    /// <summary>
+    /// Wall-clock "HH:mm", as with <see cref="DoctorSchedule"/> - no timezone
+    /// conversion wanted. Blank when <see cref="IsAllDay"/>.
+    /// </summary>
+    public string StartTime { get; set; } = string.Empty;
+    public string EndTime { get; set; } = string.Empty;
+
+    /// <summary>Whether a wall-clock "HH:mm" falls inside this block.</summary>
+    public bool Covers(string time)
+    {
+        if (IsAllDay) return true;
+        if (StartTime.Length == 0 || EndTime.Length == 0) return true;
+
+        // Half-open: a block ending at 10:00 leaves 10:00 itself bookable, so
+        // two blocks can meet without swallowing the slot where they touch.
+        return string.CompareOrdinal(time, StartTime) >= 0
+            && string.CompareOrdinal(time, EndTime) < 0;
+    }
+
+    /// <summary>Whether this block overlaps another window on the same date.</summary>
+    public bool Overlaps(bool otherAllDay, string otherStart, string otherEnd)
+    {
+        if (IsAllDay || otherAllDay) return true;
+        if (StartTime.Length == 0 || EndTime.Length == 0) return true;
+        if (otherStart.Length == 0 || otherEnd.Length == 0) return true;
+
+        return string.CompareOrdinal(StartTime, otherEnd) < 0
+            && string.CompareOrdinal(otherStart, EndTime) < 0;
+    }
+
+    /// <summary>"all day" or "9:00 AM - 11:30 AM", for messages and lists.</summary>
+    public string Window() =>
+        IsAllDay || StartTime.Length == 0 || EndTime.Length == 0
+            ? "all day"
+            : $"{ClockTime.Display(StartTime)} - {ClockTime.Display(EndTime)}";
+}
+
+/// <summary>
+/// Wall-clock "HH:mm" values - the form every schedule in this app stores its
+/// times in. Parsing and display live here so the doctor's week, the session
+/// blocks and the out-of-office windows all read a time the same way, in clinic
+/// local time with no conversion.
+/// </summary>
+public static class ClockTime
+{
+    /// <summary>"9:5" becomes "09:05"; anything unparseable comes back blank.</summary>
+    public static string Normalise(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+
+        return TimeSpan.TryParse(value.Trim(),
+                   System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+               && parsed >= TimeSpan.Zero
+               && parsed < TimeSpan.FromDays(1)
+            ? $"{parsed.Hours:D2}:{parsed.Minutes:D2}"
+            : string.Empty;
+    }
+
+    /// <summary>True for a value <see cref="Normalise"/> can make sense of.</summary>
+    public static bool IsValid(string? value) => Normalise(value).Length > 0;
+
+    /// <summary>"13:00" as "1:00 PM".</summary>
+    public static string Display(string? value) =>
+        TimeSpan.TryParse(value, out var parsed)
+            ? DateTime.Today.Add(parsed).ToString("h:mm tt")
+            : value ?? string.Empty;
 }
 
 /// <summary>
@@ -862,9 +936,34 @@ public class SoapNote
     // Plan
     public string Plan { get; set; } = string.Empty;
 
+    /// <summary>Display name of the clinician who wrote it, as at the time.</summary>
     public string CreatedBy { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The account that wrote the note. This, not <see cref="CreatedBy"/>, is
+    /// what "may this doctor edit it?" is answered from: a display name is not
+    /// an identity, and two clinicians can share one. Null for notes written
+    /// before the column existed, which fall back to matching on the name.
+    /// </summary>
+    public int? CreatedByUserId { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// When the note was last actually saved as an edit - null until it is.
+    ///
+    /// Kept apart from <see cref="UpdatedAt"/>, which is stamped on creation
+    /// too and so cannot tell a note nobody has touched from one edited the
+    /// moment it was written. The chart's "Edited" marker reads this.
+    /// </summary>
+    public DateTime? LastEditedAt { get; set; }
+
+    /// <summary>Display name of whoever last saved an edit. Blank until edited.</summary>
+    public string LastEditedBy { get; set; } = string.Empty;
+
+    /// <summary>Account that last saved an edit. Null until edited.</summary>
+    public int? LastEditedByUserId { get; set; }
 
     /// <summary>Scans, photographs and PDFs filed with this note.</summary>
     public List<SoapAttachment> Attachments { get; set; } = new();
@@ -1147,4 +1246,168 @@ public class TestInventoryItem
     public int InventoryItemId { get; set; }
     public InventoryItem InventoryItem { get; set; } = null!;
     public int Quantity { get; set; } = 1;
+}
+
+// ============================================================
+// Images filed against a diagnostic order
+// ============================================================
+
+/// <summary>
+/// A still filed against one diagnostic order: an ultrasound capture, a
+/// tracing photographed off the machine, a slide from a semen analysis.
+///
+/// Stored as bytes in the row, exactly as <see cref="PatientDocument"/> and
+/// <see cref="SoapAttachment"/> are, rather than on disk or in a bucket: one
+/// database is one backup, and the clinic already has nowhere else for files
+/// to live. There is deliberately no public URL - the bytes come back only
+/// through the authenticated endpoint, which checks the image belongs to the
+/// order and the order to the patient being asked about.
+/// </summary>
+public class LabOrderImage
+{
+    public int Id { get; set; }
+
+    /// <summary>The order the image was taken for. Cascades, so an image never outlives it.</summary>
+    public int LabOrderId { get; set; }
+    public LabOrder LabOrder { get; set; } = null!;
+
+    /// <summary>
+    /// The patient the order was for, copied here at upload time. Denormalised
+    /// on purpose: it is what the access check reads, so a mis-set order id
+    /// cannot quietly file one patient's image under another's chart.
+    /// </summary>
+    public int PatientId { get; set; }
+
+    public string FileName { get; set; } = string.Empty;
+    public string ContentType { get; set; } = "image/jpeg";
+    public long SizeBytes { get; set; }
+    public string Caption { get; set; } = string.Empty;
+
+    public string UploadedBy { get; set; } = string.Empty;
+    public int? UploadedByUserId { get; set; }
+    public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
+
+    public byte[] Content { get; set; } = Array.Empty<byte>();
+}
+
+/// <summary>
+/// Which diagnostic work can carry images, and what an image may be.
+///
+/// Imaging and Heart Station are read off pictures, so every study on those
+/// lines takes them. In the laboratory only the two studies that produce an
+/// image do - an IUI and a semen analysis - which is why this is a named set
+/// rather than a flag on every test, in the same shape as
+/// <c>AppointmentBatchesController.ProcedureServices</c>.
+/// </summary>
+public static class LabImaging
+{
+    /// <summary>Laboratory studies that produce an image worth filing.</summary>
+    public static readonly HashSet<string> LaboratoryStudies =
+        new(StringComparer.OrdinalIgnoreCase) { "IUI", "Semen Analysis" };
+
+    /// <summary>Departments where every study takes images.</summary>
+    private static readonly HashSet<string> ImageDepartments =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            Departments.Imaging, Departments.Ultrasound, Departments.HeartStation
+        };
+
+    /// <summary>What an uploaded image may be. JPG/JPEG and PNG only.</summary>
+    public static readonly HashSet<string> ContentTypes =
+        new(StringComparer.OrdinalIgnoreCase) { "image/jpeg", "image/jpg", "image/png" };
+
+    /// <summary>Per image. A photograph off a machine, not a study archive.</summary>
+    public const long MaxBytes = 10 * 1024 * 1024;
+
+    /// <summary>Whether this study may carry images at all.</summary>
+    public static bool Allows(string? department, string? testName, string? testCode)
+    {
+        if (department is not null && ImageDepartments.Contains(department)) return true;
+
+        return (testName is not null && LaboratoryStudies.Contains(testName.Trim()))
+            || (testCode is not null && LaboratoryStudies.Contains(testCode.Trim()));
+    }
+
+    /// <summary>Whether the file's declared type and name agree with an accepted image.</summary>
+    public static bool IsAcceptedImage(string? contentType, string? fileName)
+    {
+        if (contentType is not null && ContentTypes.Contains(contentType)) return true;
+
+        // Some scanners and phones send application/octet-stream; fall back to
+        // the extension rather than refusing a perfectly ordinary JPEG.
+        var ext = Path.GetExtension(fileName ?? string.Empty).ToLowerInvariant();
+        return ext is ".jpg" or ".jpeg" or ".png";
+    }
+
+    /// <summary>The stored content type for a file, normalised from its name when needed.</summary>
+    public static string NormaliseContentType(string? contentType, string? fileName)
+    {
+        if (contentType is not null && ContentTypes.Contains(contentType))
+            return contentType.Equals("image/jpg", StringComparison.OrdinalIgnoreCase)
+                ? "image/jpeg"
+                : contentType.ToLowerInvariant();
+
+        return Path.GetExtension(fileName ?? string.Empty).ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            _ => string.Empty
+        };
+    }
+}
+
+// ============================================================
+// Audit trail
+// ============================================================
+
+/// <summary>
+/// One recorded change to a clinical record that somebody may later have to
+/// answer for: a consultation note edited or deleted, a patient's personal
+/// details rewritten.
+///
+/// Append-only. Nothing in the app updates or removes a row, and the entry
+/// outlives the record it describes - a deleted note's row is the only
+/// remaining evidence that the note existed at all, so it carries a readable
+/// summary rather than a foreign key that would cascade away with it.
+/// </summary>
+public class AuditLog
+{
+    public int Id { get; set; }
+
+    /// <summary>What was acted on: "SoapNote", "Patient". See <see cref="AuditEntities"/>.</summary>
+    public string EntityType { get; set; } = string.Empty;
+
+    /// <summary>The record's id, kept as a plain number with no FK, on purpose.</summary>
+    public int EntityId { get; set; }
+
+    /// <summary>The patient whose chart it belongs to, when there is one.</summary>
+    public int? PatientId { get; set; }
+
+    /// <summary>Created | Updated | Deleted - see <see cref="AuditActions"/>.</summary>
+    public string Action { get; set; } = string.Empty;
+
+    /// <summary>The account that did it, from the token and nowhere else.</summary>
+    public int? PerformedByUserId { get; set; }
+    public string PerformedBy { get; set; } = string.Empty;
+    public string PerformedByRole { get; set; } = string.Empty;
+
+    /// <summary>A short human summary - what changed, or what was removed.</summary>
+    public string Details { get; set; } = string.Empty;
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public static class AuditEntities
+{
+    public const string SoapNote = "SoapNote";
+    public const string Patient = "Patient";
+    public const string DoctorDayOff = "DoctorDayOff";
+    public const string LabOrderImage = "LabOrderImage";
+}
+
+public static class AuditActions
+{
+    public const string Created = "Created";
+    public const string Updated = "Updated";
+    public const string Deleted = "Deleted";
 }

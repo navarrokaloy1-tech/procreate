@@ -12,7 +12,7 @@ namespace ProCreateApi.Controllers;
 /// sees what.
 /// </summary>
 [ApiController]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = Roles.Administrative)]
 [Route("api/custom-roles")]
 public class CustomRolesController : ControllerBase
 {

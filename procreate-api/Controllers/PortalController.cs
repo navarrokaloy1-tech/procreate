@@ -2,6 +2,7 @@ using ProCreateApi.Data;
 using ProCreateApi.Models;
 using ProCreateApi.Services.Appointments;
 using ProCreateApi.Services.Auth;
+using ProCreateApi.Services.Scheduling;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -24,11 +25,14 @@ public class PortalController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly BatchBooking _booking;
+    private readonly DoctorAvailability _availability;
 
-    public PortalController(AppDbContext db, BatchBooking booking)
+    public PortalController(
+        AppDbContext db, BatchBooking booking, DoctorAvailability availability)
     {
         _db = db;
         _booking = booking;
+        _availability = availability;
     }
 
     [HttpGet("me")]
@@ -278,6 +282,13 @@ public class PortalController : ControllerBase
 
         if (batch.BatchDate <= DateTime.Today)
             return BadRequest(new { message = "Choose a date from tomorrow onwards." });
+
+        // A doctor who is away - for the whole date or for the window this
+        // block sits in - cannot be booked from here either. The desk has
+        // always refused it; the portal reads the same rule rather than its
+        // own copy of it.
+        var away = await _availability.BookingRefusalAsync(doctor, BatchBooking.StartsAt(batch));
+        if (away is not null) return BadRequest(new { message = away });
 
         // The same rules the front desk books under.
         var serviceDefaults = await _booking.ServiceDefaultsAsync();

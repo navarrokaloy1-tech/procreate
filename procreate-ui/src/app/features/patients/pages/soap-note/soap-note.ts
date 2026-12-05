@@ -51,6 +51,30 @@ export class SoapNotePageComponent implements OnInit, OnDestroy {
   isSaving = false;
   errorMessage = '';
 
+  // --- What this note is, and who may change it -------------------------
+
+  /**
+   * Whether the signed-in account may edit this note. Decided by the API,
+   * which answers it from the token against the note's original author;
+   * false opens the page as a reader rather than refusing to show the note.
+   */
+  canEdit = true;
+
+  /** When the note was first written. Never moved by an edit. */
+  createdAt: string | null = null;
+
+  /** Whether the chart would show "Edited" beside the date - see the API. */
+  showEditedMarker = false;
+
+  /** Who last saved an edit, and when. Both blank until one is saved. */
+  lastEditedBy = '';
+  lastEditedAt: string | null = null;
+
+  /** A new note is always writable; an existing one only to its author. */
+  get isReadOnly(): boolean {
+    return this.noteId !== null && !this.canEdit;
+  }
+
   /**
    * Whether the patient column is showing. Off by default: a consultation
    * note is written about somebody already sitting in front of you, and a
@@ -205,7 +229,8 @@ export class SoapNotePageComponent implements OnInit, OnDestroy {
   }
 
   get title(): string {
-    return this.noteId ? 'Edit SOAP Note' : 'New SOAP Note';
+    if (!this.noteId) return 'New SOAP Note';
+    return this.isReadOnly ? 'SOAP Note' : 'Edit SOAP Note';
   }
 
   // ----------------------------------------------------------
@@ -260,6 +285,12 @@ export class SoapNotePageComponent implements OnInit, OnDestroy {
           plan: note.plan ?? '',
           diagnoses: (note.diagnoses ?? []).map(d => ({ ...d })),
         };
+
+        this.canEdit = note.canEdit !== false;
+        this.createdAt = note.createdAt ?? null;
+        this.showEditedMarker = !!note.showEditedMarker;
+        this.lastEditedBy = note.lastEditedBy ?? '';
+        this.lastEditedAt = note.lastEditedAt ?? null;
 
         this.attachments = note.attachments ?? [];
         this.images = this.attachments.filter(a => this.isImage(a.contentType));
@@ -447,6 +478,10 @@ export class SoapNotePageComponent implements OnInit, OnDestroy {
   // ----------------------------------------------------------
 
   save(): void {
+    // Belt and braces: the form is disabled and the button is not drawn, but
+    // a stray submit should not post an edit the API would only refuse.
+    if (this.isReadOnly) return;
+
     const draft = this.draft;
 
     const diagnoses = draft.diagnoses
@@ -505,6 +540,8 @@ export class SoapNotePageComponent implements OnInit, OnDestroy {
           finish();
         }
       },
+      // What was typed stays on the form: a failed save must not cost
+      // somebody the note they just wrote.
       error: err => {
         this.isSaving = false;
         this.errorMessage = err?.error?.message ?? 'Saving failed. Please try again.';

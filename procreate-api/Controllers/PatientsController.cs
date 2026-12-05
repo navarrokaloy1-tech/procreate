@@ -1,6 +1,7 @@
 using ProCreateApi.Data;
 using ProCreateApi.Services.Search;
 using ProCreateApi.Models;
+using ProCreateApi.Services.Audit;
 using ProCreateApi.Services.Auth;
 using ProCreateApi.Services.Lis;
 using ProCreateApi.Services.Queue;
@@ -17,12 +18,15 @@ public class PatientsController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ILisService _lis;
     private readonly QueueAllocator _queue;
+    private readonly AuditTrail _audit;
 
-    public PatientsController(AppDbContext db, ILisService lis, QueueAllocator queue)
+    public PatientsController(
+        AppDbContext db, ILisService lis, QueueAllocator queue, AuditTrail audit)
     {
         _db = db;
         _lis = lis;
         _queue = queue;
+        _audit = audit;
     }
 
     [HttpGet]
@@ -197,7 +201,21 @@ public class PatientsController : ControllerBase
         return Ok(new { patient.Id, patient.PatientCode, patient.CardToken });
     }
 
+    /// <summary>
+    /// Rewrites a patient's personal information.
+    ///
+    /// Secretaries only. The front desk owns the demographic record - it is
+    /// what they take at registration and correct when somebody moves or
+    /// changes their number - and a clinician or an administrator changing a
+    /// name, a birthday or an address behind their back is how two records for
+    /// one person start. Everyone who could read the record before can still
+    /// read it; this is about who may write.
+    ///
+    /// Enforced here rather than only by hiding the button, so a request made
+    /// straight to the API is refused the same way.
+    /// </summary>
     [HttpPut("{id}")]
+    [Authorize(Roles = Roles.Secretary)]
     public async Task<IActionResult> Update(int id, Patient updated)
     {
         var patient = await _db.Patients.FindAsync(id);
@@ -234,6 +252,10 @@ public class PatientsController : ControllerBase
         patient.HmoAccountNumber = updated.HmoAccountNumber;
         patient.ReferralSource = updated.ReferralSource;
         patient.ReferralDetail = updated.ReferralDetail;
+
+        _audit.Record(User, AuditEntities.Patient, patient.Id, AuditActions.Updated,
+            $"Personal information for {patient.PatientCode} updated.", patient.Id);
+
         await _db.SaveChangesAsync();
         _ = _lis.SendPatientAsync(patient, isUpdate: true);
         return Ok(patient);

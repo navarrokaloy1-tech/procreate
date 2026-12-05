@@ -129,6 +129,7 @@
                   <app-icon name="eye" [size]="17"></app-icon>
                 </button>
                 <button
+                  *ngIf="canEditPersonalInfo"
                   type="button"
                   class="table-actions__btn"
                   (click)="editPatient(patient.id)"

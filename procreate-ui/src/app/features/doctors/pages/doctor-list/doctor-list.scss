@@ -198,17 +198,67 @@ textarea.form-control {
   color: var(--text-muted);
 }
 
-// Blocking out a date, and the dates already blocked.
-.day-off-add {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+// Blocking out time, and the periods already blocked.
+//
+// The window row appears only when All day is unticked, so the form is one
+// line for the common case and grows for the part-day one.
+.day-off-form {
   margin-bottom: 14px;
 
-  input[type="date"] { flex: 0 0 auto; }
-  input[type="text"] { flex: 1 1 220px; min-width: 0; }
-  .btn { flex: 0 0 auto; }
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+
+    & + & { margin-top: 10px; }
+
+    input[type="date"],
+    input[type="time"] { flex: 0 0 auto; }
+    input[type="text"] { flex: 1 1 220px; min-width: 0; }
+    .btn { flex: 0 0 auto; }
+  }
+
+  &__all-day {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  &__to {
+    flex: 0 0 auto;
+    color: var(--text-muted);
+  }
+
+  .form-hint {
+    margin: 8px 0 0;
+    font-size: var(--font-size-sm);
+    color: var(--danger, var(--text-muted));
+  }
+}
+
+// What is already booked in the period being blocked. Listed, never acted
+// on: cancelling somebody's appointment is not this form's to do.
+.day-off-conflicts {
+  &__title {
+    margin: 0 0 6px;
+    font-weight: 600;
+  }
+
+  &__list {
+    margin: 0 0 8px;
+    padding-left: 18px;
+
+    li + li { margin-top: 4px; }
+  }
+
+  &__note {
+    margin: 0 0 10px;
+    font-size: var(--font-size-sm);
+  }
 }
 
 .day-off-row {
@@ -227,7 +277,7 @@ textarea.form-control {
     color: var(--text-primary);
   }
 
-  // The reason sits back; the button keeps the end.
+  // The reason sits back; the buttons keep the end.
   .note-text { flex: 1 1 auto; min-width: 0; }
-  .table-actions__btn { margin-left: auto; }
+  .table-actions__btn:first-of-type { margin-left: auto; }
 }

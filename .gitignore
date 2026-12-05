@@ -1,6 +1,8 @@
 # .NET / C# API
 procreate-api/bin/
 procreate-api/obj/
+procreate-api.Tests/bin/
+procreate-api.Tests/obj/
 procreate-api/*.db
 procreate-api/*.db-shm
 procreate-api/*.db-wal

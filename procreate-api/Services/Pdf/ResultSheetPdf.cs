@@ -1,4 +1,4 @@
-using ProCreateApi.Controllers;
+﻿using ProCreateApi.Controllers;
 using ProCreateApi.Services.Clinic;
 using iText.IO.Image;
 using iText.Kernel.Colors;
@@ -38,6 +38,9 @@ public class ResultSheetPdf
     private static readonly Color Muted = new DeviceRgb(0x6b, 0x6b, 0x60);
     private static readonly Color Rule = new DeviceRgb(0x1b, 0x3a, 0x5c);
     private static readonly Color Danger = new DeviceRgb(0xa7, 0x1d, 0x2a);
+
+    /// <summary>The console's Low badge colour, so a low mark reads the same in print.</summary>
+    private static readonly Color LowMark = new DeviceRgb(0x0f, 0x66, 0x74);
 
     public byte[] Build(
         ClinicSettings clinic,
@@ -399,13 +402,23 @@ public class ResultSheetPdf
         var regular = PdfFontFactory.CreateFont(StandardFonts.HELVETICA);
         var bold = PdfFontFactory.CreateFont(StandardFonts.HELVETICA_BOLD);
         var italic = PdfFontFactory.CreateFont(StandardFonts.HELVETICA_OBLIQUE);
+        // Carried only for the high and low arrows; WinAnsi has no glyph for them.
+        var symbol = PdfFontFactory.CreateFont(StandardFonts.SYMBOL);
 
         var emblemPath = Path.Combine(_assetsPath, "logo.png");
         if (File.Exists(emblemPath))
             pdf.AddEventHandler(PdfDocumentEvent.END_PAGE,
                 new WatermarkHandler(ImageDataFactory.Create(emblemPath)));
 
-        var doc = new Document(pdf, PageSize.A4);
+        // A reading is a column now, so width is what runs out first. Past four
+        // of them the page turns on its side; past what even that carries, the
+        // comparison is cut into further tables rather than squeezed until the
+        // figures touch.
+        // Only a grid runs out of width. Write-ups are prose down the page, and
+        // turning those on their side would only make the lines harder to read.
+        var landscape = sheet.Parameters.Count > 0 && sheet.Columns.Count > 4;
+
+        var doc = new Document(pdf, landscape ? PageSize.A4.Rotate() : PageSize.A4);
         doc.SetMargins(32, 36, 32, 36);
 
         AddLetterhead(doc, clinic, regular, bold, qrPng);
@@ -433,8 +446,7 @@ public class ResultSheetPdf
         }
         else if (sheet.Parameters.Count > 0)
         {
-            foreach (var block in sheet.Parameters)
-                AddHistoryParameter(doc, block, regular, bold);
+            AddHistoryMatrix(doc, sheet, landscape, regular, bold, italic, symbol);
         }
         else
         {
@@ -503,67 +515,179 @@ public class ResultSheetPdf
         doc.Add(table);
     }
 
-    /// <summary>One parameter's readings, newest first — the on-screen table in print.</summary>
-    private void AddHistoryParameter(
-        Document doc, HistoryParameterBlock block, PdfFont regular, PdfFont bold)
+    /// <summary>
+    /// The comparison as the screen draws it: a parameter to a row, a compared
+    /// reading to a column, with the record id under each date because two
+    /// readings can share a day and only the id says which column is which.
+    ///
+    /// Columns are what multiply here, so the sheet is cut by them. Only as
+    /// many readings go on one table as the page carries at a legible size and
+    /// the rest follow underneath, each table repeating the parameter and its
+    /// reference range. One table squeezed to fit whatever was ticked would
+    /// turn a dozen readings into a wall of clipped figures.
+    /// </summary>
+    private void AddHistoryMatrix(
+        Document doc, HistorySheet sheet, bool landscape,
+        PdfFont regular, PdfFont bold, PdfFont italic, PdfFont symbol)
     {
-        var heading = new Paragraph()
-            .Add(new Text(block.Name.ToUpperInvariant()).SetFont(bold).SetFontSize(10).SetFontColor(Rule));
-        if (!string.IsNullOrWhiteSpace(block.ReferenceRange))
-            heading.Add(new Text($"   Reference {block.ReferenceRange}"
-                                 + (string.IsNullOrWhiteSpace(block.Unit) ? "" : $" {block.Unit}"))
-                .SetFont(regular).SetFontSize(8.5f).SetFontColor(Muted));
-        doc.Add(heading.SetMarginTop(14).SetMarginBottom(2)
-            .SetBorderBottom(new SolidBorder(Rule, 1f)).SetPaddingBottom(3));
+        var perTable = landscape ? 8 : 4;
+        var total = sheet.Columns.Count;
 
-        var table = new Table(UnitValue.CreatePercentArray(new float[] { 28, 20, 22, 16, 14 }))
-            .UseAllAvailableWidth();
-        table.SetBorder(Border.NO_BORDER);
-
-        foreach (var h in new[] { "DATE", "RESULT", "REF. RANGE", "STATUS", "CHANGE" })
-            table.AddHeaderCell(new Cell()
-                .Add(new Paragraph(h).SetFont(bold).SetFontSize(8.5f))
-                .SetBorder(Border.NO_BORDER)
-                .SetBorderBottom(new SolidBorder(Ink, 1f))
-                .SetPadding(3));
-
-        foreach (var cell in block.Cells)
+        for (var start = 0; start < total; start += perTable)
         {
-            var abnormal = IsAbnormal(cell.Flag);
+            var take = Math.Min(perTable, total - start);
+            var columns = sheet.Columns.Skip(start).Take(take).ToList();
 
-            // Kept together, or a page break lands between the date and its
-            // order number and the row reads as two.
-            var date = new Cell().SetBorder(Border.NO_BORDER).SetPadding(2).SetKeepTogether(true);
-            date.Add(new Paragraph(cell.Date.ToString("MMM d, yyyy"))
-                .SetFont(bold).SetFontSize(9).SetMultipliedLeading(1.1f));
-            date.Add(new Paragraph(cell.OrderCode)
-                .SetFont(regular).SetFontSize(7.5f).SetFontColor(Muted).SetMultipliedLeading(1.1f));
-            table.AddCell(date);
+            // Only worth saying when there is more than one table to tell apart.
+            if (total > perTable)
+                doc.Add(new Paragraph(
+                        $"Readings {start + 1}-{start + take} of {total}"
+                        + $"   ({columns[^1].Date:MMM d, yyyy} to {columns[0].Date:MMM d, yyyy})")
+                    .SetFont(italic).SetFontSize(8).SetFontColor(Muted)
+                    .SetMarginTop(start == 0 ? 12 : 18).SetMarginBottom(0));
 
-            // The unit rides with the number, and only with a number: it says
-            // nothing about a reading that reads "Trace".
-            var value = new Paragraph().SetFontSize(9).SetMultipliedLeading(1.15f);
-            value.Add(new Text(string.IsNullOrWhiteSpace(cell.Value) ? "—" : cell.Value)
-                .SetFont(abnormal ? bold : regular)
-                .SetFontColor(abnormal ? Danger : Ink));
-            if (cell.IsNumeric && !string.IsNullOrWhiteSpace(block.Unit))
-                value.Add(new Text(" " + block.Unit).SetFont(regular).SetFontSize(8).SetFontColor(Muted));
-            table.AddCell(new Cell().Add(value).SetBorder(Border.NO_BORDER).SetPadding(2));
+            AddHistoryTable(doc, sheet, start, take, columns, regular, bold, symbol);
+        }
+    }
 
-            table.AddCell(RefCell(block.ReferenceRange, regular));
+    /// <summary>
+    /// One table of the grid. The header row is a real header, so it is
+    /// reprinted at the top of every page a long panel runs onto.
+    /// </summary>
+    private void AddHistoryTable(
+        Document doc, HistorySheet sheet, int start, int take,
+        IReadOnlyList<HistoryColumn> columns, PdfFont regular, PdfFont bold, PdfFont symbol)
+    {
+        // The two fixed columns give up width as readings are added, so the
+        // readings themselves keep a usable share of the page however many
+        // were ticked.
+        var nameWidth = take <= 3 ? 26f : take <= 5 ? 22f : 18f;
+        var refWidth = take <= 3 ? 18f : take <= 5 ? 15f : 12f;
+        var each = (100f - nameWidth - refWidth) / take;
+
+        var widths = new float[take + 2];
+        widths[0] = nameWidth;
+        widths[1] = refWidth;
+        for (var i = 0; i < take; i++) widths[i + 2] = each;
+
+        var size = take <= 5 ? 9f : 8f;
+
+        var table = new Table(UnitValue.CreatePercentArray(widths)).UseAllAvailableWidth();
+        table.SetBorder(Border.NO_BORDER);
+        table.SetMarginTop(8);
+
+        Cell Head() => new Cell()
+            .SetBorder(Border.NO_BORDER)
+            .SetBorderBottom(new SolidBorder(Ink, 1f))
+            .SetPadding(3);
+
+        table.AddHeaderCell(Head()
+            .Add(new Paragraph("PARAMETER").SetFont(bold).SetFontSize(size - 0.5f)));
+        table.AddHeaderCell(Head()
+            .Add(new Paragraph("REF. RANGE").SetFont(bold).SetFontSize(size - 0.5f)));
+
+        foreach (var column in columns)
+        {
+            var head = Head().SetKeepTogether(true);
+            head.Add(new Paragraph(column.Date.ToString("MMM d, yyyy"))
+                .SetFont(bold).SetFontSize(size - 0.5f).SetMultipliedLeading(1.1f));
+            head.Add(new Paragraph(column.OrderCode)
+                .SetFont(regular).SetFontSize(size - 2f).SetFontColor(Muted).SetMultipliedLeading(1.1f));
+            table.AddHeaderCell(head);
+        }
+
+        foreach (var row in sheet.Parameters)
+        {
+            // The unit belongs to the parameter, not to each figure under it,
+            // which is what lets a reading of "Hemolysed" sit in the same row
+            // as one of 270 without either reading wrongly.
+            var name = new Cell().SetBorder(Border.NO_BORDER).SetPadding(2).SetKeepTogether(true);
+            name.Add(new Paragraph(row.Name)
+                .SetFont(bold).SetFontSize(size).SetMultipliedLeading(1.1f));
+            if (!string.IsNullOrWhiteSpace(row.Unit))
+                name.Add(new Paragraph(row.Unit)
+                    .SetFont(regular).SetFontSize(size - 2f).SetFontColor(Muted)
+                    .SetMultipliedLeading(1.1f));
+            table.AddCell(name);
 
             table.AddCell(new Cell()
-                .Add(new Paragraph(string.IsNullOrWhiteSpace(cell.Flag) ? "Recorded" : cell.Flag)
-                    .SetFont(abnormal ? bold : regular).SetFontSize(9)
-                    .SetFontColor(abnormal ? Danger : Ink).SetMultipliedLeading(1.15f))
+                .Add(new Paragraph(string.IsNullOrWhiteSpace(row.ReferenceRange)
+                        ? "—"
+                        : row.ReferenceRange)
+                    .SetFont(regular).SetFontSize(size - 0.5f).SetFontColor(Muted)
+                    .SetMultipliedLeading(1.15f))
                 .SetBorder(Border.NO_BORDER).SetPadding(2));
 
-            table.AddCell(Body(string.IsNullOrWhiteSpace(cell.Delta) ? "—" : cell.Delta, regular)
-                .SetFontColor(Muted));
+            for (var i = 0; i < take; i++)
+                table.AddCell(ReadingCell(
+                    start + i < row.Cells.Count ? row.Cells[start + i] : null,
+                    size, regular, bold, symbol));
         }
 
         doc.Add(table);
     }
+
+    /// <summary>
+    /// One reading in the grid: the figure, and under it what the laboratory
+    /// flagged it as. An out-of-range figure is set bold and red so the eye
+    /// finds it along a row of a dozen dates without reading every word.
+    /// </summary>
+    private static Cell ReadingCell(
+        HistoryCell? cell, float size, PdfFont regular, PdfFont bold, PdfFont symbol)
+    {
+        var body = new Cell().SetBorder(Border.NO_BORDER).SetPadding(2).SetKeepTogether(true);
+
+        if (cell is null)
+        {
+            body.Add(new Paragraph("—").SetFont(regular).SetFontSize(size).SetFontColor(Muted));
+            return body;
+        }
+
+        var abnormal = IsAbnormal(cell.Flag);
+
+        // The arrow leads the figure, with a space between them so the two
+        // never touch however narrow the column gets. Its direction carries
+        // the meaning on its own, which is what keeps the sheet readable off a
+        // black-and-white printer where the red and the blue come out grey.
+        var value = new Paragraph().SetFontSize(size).SetMultipliedLeading(1.1f);
+        var mark = RangeMark(cell.RangeStatus);
+        if (mark.Length > 0)
+            value.Add(new Text(mark + " ")
+                .SetFont(symbol)
+                .SetFontColor(cell.RangeStatus == "Low" ? LowMark : Danger));
+
+        value.Add(new Text(string.IsNullOrWhiteSpace(cell.Value) ? "—" : cell.Value)
+            .SetFont(abnormal ? bold : regular)
+            .SetFontColor(abnormal ? Danger : Ink));
+        body.Add(value);
+
+        body.Add(new Paragraph(string.IsNullOrWhiteSpace(cell.Flag) ? "Recorded" : cell.Flag)
+            .SetFont(regular).SetFontSize(size - 2f)
+            .SetFontColor(abnormal ? Danger : Muted).SetMultipliedLeading(1.1f));
+
+        return body;
+    }
+
+    /// <summary>
+    /// The arrow for a reading's standing against its range, or nothing where
+    /// it is in range or there was no range to judge it by.
+    ///
+    /// These are Symbol's own character codes for arrowup and arrowdown, not
+    /// the Unicode arrows. Symbol is a font-specific encoding: the byte is the
+    /// glyph, and asking it for U+2191 gets nothing — Helvetica and Symbol
+    /// alike drop a character they have no code for without a word about it,
+    /// which would leave the mark quietly missing from the printed sheet.
+    /// Paired with <see cref="StandardFonts.SYMBOL"/> and nothing else.
+    /// </summary>
+    private const string ArrowUp = "­";
+    private const string ArrowDown = "¯";
+
+    private static string RangeMark(string? rangeStatus) => rangeStatus switch
+    {
+        "High" => ArrowUp,
+        "Low" => ArrowDown,
+        _ => string.Empty
+    };
 
     /// <summary>One write-up, for studies that are read rather than measured.</summary>
     private void AddHistoryNarrative(
@@ -636,21 +760,27 @@ public class ResultSheetPdf
 public record HistorySheet(
     string TestName, string TestCode, string CategoryName, string Department,
     IReadOnlyList<HistoryColumn> Columns,
-    IReadOnlyList<HistoryParameterBlock> Parameters,
+    IReadOnlyList<HistoryParameterRow> Parameters,
     IReadOnlyList<HistoryNarrative> Narratives);
 
 /// <summary>One reading being compared, newest first.</summary>
 public record HistoryColumn(DateTime Date, string OrderCode);
 
-public record HistoryParameterBlock(
+/// <summary>
+/// One parameter and what each compared reading said of it. Cells run in step
+/// with <see cref="HistorySheet.Columns"/>, position for position, which is
+/// what lets the grid be drawn a row at a time.
+/// </summary>
+public record HistoryParameterRow(
     string Name, string Unit, string ReferenceRange, IReadOnlyList<HistoryCell> Cells);
 
 /// <summary>
-/// One parameter on one date. <paramref name="Delta"/> arrives pre-formatted
-/// so the printed change reads exactly as the screen does.
+/// One parameter's reading on one date. <c>RangeStatus</c> is the reading's
+/// standing against its own reference range — "High", "Low" or blank — worked
+/// out once on the server so the printed mark and the one on screen can never
+/// disagree.
 /// </summary>
-public record HistoryCell(
-    DateTime Date, string OrderCode, string Value, string Flag, bool IsNumeric, string Delta);
+public record HistoryCell(string Value, string Flag, string RangeStatus, bool IsNumeric);
 
 public record HistoryNarrative(
     DateTime Date, string OrderCode, bool IsAbnormal, string Findings, string ResultedBy);

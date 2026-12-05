@@ -26,6 +26,42 @@ interface ScheduleRow {
   endTime: string;
 }
 
+/** One period a doctor is away, as the API reports it. */
+interface DayOffRow {
+  id: number;
+  date: string;
+  reason: string;
+  /** True for the whole date; false for the window below. */
+  isAllDay: boolean;
+  /** Wall-clock "HH:mm" in clinic time. Blank when isAllDay. */
+  startTime: string;
+  endTime: string;
+  /** "all day" or "9:00 AM - 11:30 AM", ready to show. */
+  window: string;
+}
+
+interface DayOffDraft {
+  date: string;
+  reason: string;
+  isAllDay: boolean;
+  startTime: string;
+  endTime: string;
+}
+
+/** An appointment already booked inside a period being blocked out. */
+interface DayOffConflict {
+  id: number;
+  appointmentCode: string;
+  scheduledAt: string;
+  patientName: string;
+  status: string;
+}
+
+interface DayOffSaved {
+  dayOff: DayOffRow;
+  conflicts: DayOffConflict[];
+}
+
 interface DoctorDetail {
   id: number;
   doctorCode: string;
@@ -106,20 +142,39 @@ export class DoctorListComponent implements OnInit {
     }
   }
 
-  // --- Days this doctor is away -----------------------------------------
+  // --- When this doctor is away ------------------------------------------
 
   /**
-   * Dates blocked out for the doctor on the form, from today forward.
+   * Periods blocked out for the doctor on the form, from today forward.
    *
-   * Saved as they are added rather than with the rest of the form: a day off
-   * is a fact about the diary, not a draft, and somebody blocking out leave
-   * should not have to remember to press Save afterwards. It needs a saved
-   * doctor to hang on, so the section only appears once there is one.
+   * A block is either the whole date - leave, a conference, which is what a
+   * day off has always meant - or a window of one, the way an out-of-office
+   * entry works in a mail calendar: a hospital round from nine to eleven
+   * leaves the afternoon bookable. Several windows can sit on the same date
+   * as long as they do not overlap.
+   *
+   * Saved as they are added rather than with the rest of the form: a block is
+   * a fact about the diary, not a draft, and somebody entering leave should
+   * not have to remember to press Save afterwards. It needs a saved doctor to
+   * hang on, so the section only appears once there is one.
    */
-  daysOff: { id: number; date: string; reason: string }[] = [];
-  dayOffForm = { date: '', reason: '' };
+  daysOff: DayOffRow[] = [];
+
+  dayOffForm: DayOffDraft = { date: '', reason: '', isAllDay: true, startTime: '', endTime: '' };
+
+  /** The block being edited, or null while the form is adding a new one. */
+  editingDayOffId: number | null = null;
+
   dayOffError = '';
   isSavingDayOff = false;
+
+  /**
+   * Appointments already booked inside the period being saved. Shown rather
+   * than acted on: an appointment is an arrangement with a patient, and
+   * nothing here cancels or moves one. Confirming blocks the time anyway and
+   * leaves them exactly where they are.
+   */
+  dayOffConflicts: DayOffConflict[] = [];
 
   private loadDaysOff(): void {
     if (!this.editingId) {
@@ -128,8 +183,7 @@ export class DoctorListComponent implements OnInit {
     }
 
     this.api
-      .get<{ data: { id: number; date: string; reason: string }[] }>(
-        `doctors/${this.editingId}/days-off`)
+      .get<{ data: DayOffRow[] }>(`doctors/${this.editingId}/days-off`)
       .subscribe({
         next: res => {
           this.daysOff = res.data ?? [];
@@ -142,54 +196,138 @@ export class DoctorListComponent implements OnInit {
       });
   }
 
-  addDayOff(): void {
-    if (!this.editingId || !this.dayOffForm.date) {
-      this.dayOffError = 'Pick a date first.';
+  /** Clears the form back to a blank whole-day block. */
+  resetDayOffForm(): void {
+    this.dayOffForm = { date: '', reason: '', isAllDay: true, startTime: '', endTime: '' };
+    this.editingDayOffId = null;
+    this.dayOffConflicts = [];
+    this.dayOffError = '';
+  }
+
+  /** Loads an existing block into the form to change it. */
+  editDayOff(day: DayOffRow): void {
+    this.editingDayOffId = day.id;
+    this.dayOffForm = {
+      date: (day.date ?? '').slice(0, 10),
+      reason: day.reason ?? '',
+      isAllDay: day.isAllDay,
+      startTime: day.startTime ?? '',
+      endTime: day.endTime ?? '',
+    };
+    this.dayOffConflicts = [];
+    this.dayOffError = '';
+  }
+
+  /** Ticking All day puts the window away; unticking offers a default one. */
+  onAllDayChange(): void {
+    if (this.dayOffForm.isAllDay) {
+      this.dayOffForm.startTime = '';
+      this.dayOffForm.endTime = '';
+    } else if (!this.dayOffForm.startTime && !this.dayOffForm.endTime) {
+      this.dayOffForm.startTime = '09:00';
+      this.dayOffForm.endTime = '12:00';
+    }
+    this.dayOffConflicts = [];
+  }
+
+  /** Whether the form holds enough to be saved. The API checks it again. */
+  get canSaveDayOff(): boolean {
+    const form = this.dayOffForm;
+    if (!form.date) return false;
+    if (form.isAllDay) return true;
+    return !!form.startTime && !!form.endTime && form.endTime > form.startTime;
+  }
+
+  /** What is wrong with the window as typed, for the inline hint. */
+  get dayOffWindowHint(): string {
+    const form = this.dayOffForm;
+    if (form.isAllDay) return '';
+    if (!form.startTime || !form.endTime)
+      return 'A start and end time are needed unless the block is all day.';
+    if (form.endTime <= form.startTime)
+      return 'The end time has to be later than the start time.';
+    return '';
+  }
+
+  /**
+   * Saves the block. Appointments already in the window come back as a
+   * refusal the first time, so the desk sees them before deciding; the
+   * second attempt carries force and keeps them where they are.
+   */
+  saveDayOff(force = false): void {
+    if (!this.editingId || !this.canSaveDayOff) {
+      this.dayOffError = this.dayOffWindowHint || 'Pick a date first.';
       return;
     }
 
     this.isSavingDayOff = true;
     this.dayOffError = '';
 
-    this.api
-      .post<{ id: number; date: string; reason: string }>(
-        `doctors/${this.editingId}/days-off`, {
-          date: this.dayOffForm.date,
-          reason: this.dayOffForm.reason,
-        })
-      .subscribe({
-        next: added => {
-          this.daysOff = [...this.daysOff, added]
-            .sort((a, b) => a.date.localeCompare(b.date));
-          this.dayOffForm = { date: '', reason: '' };
-          this.isSavingDayOff = false;
-          this.cdr.markForCheck();
-        },
-        error: err => {
-          this.isSavingDayOff = false;
-          this.dayOffError =
-            err?.error?.message ?? 'That day off could not be saved.';
-          this.cdr.markForCheck();
-        },
-      });
+    const body = {
+      date: this.dayOffForm.date,
+      reason: this.dayOffForm.reason,
+      isAllDay: this.dayOffForm.isAllDay,
+      startTime: this.dayOffForm.isAllDay ? '' : this.dayOffForm.startTime,
+      endTime: this.dayOffForm.isAllDay ? '' : this.dayOffForm.endTime,
+    };
+
+    const path = this.editingDayOffId
+      ? `doctors/${this.editingId}/days-off/${this.editingDayOffId}?force=${force}`
+      : `doctors/${this.editingId}/days-off?force=${force}`;
+
+    const request$ = this.editingDayOffId
+      ? this.api.put<DayOffSaved>(path, body)
+      : this.api.post<DayOffSaved>(path, body);
+
+    request$.subscribe({
+      next: saved => {
+        const row = saved.dayOff;
+        this.daysOff = [...this.daysOff.filter(d => d.id !== row.id), row]
+          .sort(DoctorListComponent.byWhen);
+        this.resetDayOffForm();
+        this.isSavingDayOff = false;
+        this.cdr.markForCheck();
+      },
+      // The form keeps what was typed, so nothing has to be entered twice.
+      error: err => {
+        this.isSavingDayOff = false;
+        this.dayOffConflicts = err?.error?.conflicts ?? [];
+        this.dayOffError =
+          err?.error?.message ?? 'That blocked period could not be saved.';
+        this.cdr.markForCheck();
+      },
+    });
+  }
+
+  /** Blocks the time even though appointments sit in it. Nothing is cancelled. */
+  confirmDayOffOverAppointments(): void {
+    this.saveDayOff(true);
   }
 
   removeDayOff(dayOffId: number): void {
     if (!this.editingId) return;
 
     this.api
-      .delete<void>(
-        `doctors/${this.editingId}/days-off/${dayOffId}`)
+      .delete<void>(`doctors/${this.editingId}/days-off/${dayOffId}`)
       .subscribe({
         next: () => {
           this.daysOff = this.daysOff.filter(d => d.id !== dayOffId);
+          if (this.editingDayOffId === dayOffId) this.resetDayOffForm();
           this.cdr.markForCheck();
         },
         error: () => {
-          this.dayOffError = 'That day off could not be removed.';
+          this.dayOffError = 'That blocked period could not be removed.';
           this.cdr.markForCheck();
         },
       });
+  }
+
+  /** By date, whole days first, then by start time. */
+  private static byWhen(a: DayOffRow, b: DayOffRow): number {
+    const date = a.date.localeCompare(b.date);
+    if (date !== 0) return date;
+    if (a.isAllDay !== b.isAllDay) return a.isAllDay ? -1 : 1;
+    return (a.startTime ?? '').localeCompare(b.startTime ?? '');
   }
 
   doctors: DoctorRow[] = [];
@@ -344,8 +482,7 @@ export class DoctorListComponent implements OnInit {
     this.activeTab = 'personal';
     this.applyAffiliation();
     this.daysOff = [];
-    this.dayOffForm = { date: '', reason: '' };
-    this.dayOffError = '';
+    this.resetDayOffForm();
     this.modalError = '';
     this.resetSignature();
     this.isModalOpen = true;
@@ -477,8 +614,7 @@ export class DoctorListComponent implements OnInit {
           : this.defaultSchedule();
         this.activeTab = 'personal';
         this.applyAffiliation();
-        this.dayOffForm = { date: '', reason: '' };
-        this.dayOffError = '';
+        this.resetDayOffForm();
         this.loadDaysOff();
         this.modalError = '';
         this.isModalOpen = true;

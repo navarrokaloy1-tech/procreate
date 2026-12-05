@@ -1,4 +1,4 @@
-:host {
+﻿:host {
   display: contents;
 }
 
@@ -134,47 +134,33 @@
 // ------------------------------------------------------------
 
 .compare {
-  & + & {
-    margin-top: 18px;
-  }
-
-  &__head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-bottom: 8px;
-  }
-
   &__name {
     font-weight: 700;
     color: var(--text-primary);
   }
 
-  &__range {
-    font-size: var(--font-size-sm);
-    color: var(--text-muted);
-  }
-
   &__date {
     display: block;
     font-weight: 600;
+    white-space: nowrap;
     color: var(--text-primary);
   }
 
   &__order {
     display: block;
     margin-top: 2px;
+    white-space: nowrap;
   }
 
   &__value {
+    display: block;
     font-weight: 700;
     color: var(--text-primary);
   }
 
   &__unit {
-    margin-left: 4px;
+    display: block;
+    margin-top: 2px;
     font-size: var(--font-size-sm);
     color: var(--text-muted);
   }
@@ -186,37 +172,83 @@
   border-radius: var(--border-radius);
 }
 
-// A reading outside its range is the thing somebody opened this sheet for,
-// so the whole row is tinted rather than only its badge.
-.row--flagged {
-  background: var(--danger-light);
+// ------------------------------------------------------------
+// The comparison grid
+// ------------------------------------------------------------
+
+// Dates run across, so the table grows sideways rather than down and the
+// wrapper above scrolls it. The parameter column is pinned to the left edge,
+// or scrolling right leaves a grid of figures with nothing to name them.
+.compare-grid {
+  table {
+    min-width: 100%;
+  }
+
+  // Both are pinned, and at fixed widths so the second one's offset is known:
+  // a figure read six dates along still has the parameter it belongs to and
+  // the range it is judged against in front of it.
+  &__param,
+  &__ref {
+    position: sticky;
+    z-index: 1;
+    background: var(--white);
+  }
+
+  thead &__param,
+  thead &__ref {
+    background: var(--light);
+  }
+
+  &__param {
+    left: 0;
+    width: 150px;
+    min-width: 150px;
+    text-align: left;
+    // Keeps a long parameter name inside its 150px, which is what the pinned
+    // column beside it is positioned against.
+    overflow-wrap: anywhere;
+  }
+
+  &__ref {
+    left: 150px;
+    width: 130px;
+    min-width: 130px;
+    white-space: nowrap;
+    color: var(--text-muted);
+    box-shadow: 1px 0 0 var(--border-color);
+  }
+
+  &__date {
+    min-width: 120px;
+  }
+
+  .pill--sm {
+    margin-top: 4px;
+    padding: 0.1rem 0.5rem;
+    font-size: 11px;
+  }
 }
 
-// Signed difference against the next-older reading shown. No chart library
-// here, and one is not worth adding for a column of five numbers.
-.delta {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-weight: 600;
-  white-space: nowrap;
+// The arrow beside a figure, saying where it sits against its own reference
+// range. Red up, blue down — but the direction carries the meaning by itself,
+// so the cell still reads off a black-and-white printout.
+.range-mark {
+  margin-right: 3px;
+  font-weight: 700;
 
-  &--up {
+  &--high {
     color: #a71d2a;
   }
 
-  &--down {
-    color: var(--secondary-dark);
-
-    // No trending-down glyph in the set, and a flipped arrow reads as one.
-    .delta__icon {
-      transform: scaleY(-1);
-    }
+  &--low {
+    color: #0f6674;
   }
+}
 
-  &--flat {
-    color: var(--text-muted);
-  }
+// A reading outside its range is the thing somebody opened this sheet for,
+// so the cell is tinted rather than only its badge.
+.cell--flagged {
+  background: var(--danger-light);
 }
 
 // ------------------------------------------------------------

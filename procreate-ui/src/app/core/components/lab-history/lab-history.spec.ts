@@ -1,4 +1,4 @@
-import { TestBed } from '@angular/core/testing';
+﻿import { TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 
 import { LabHistoryComponent, LabTestHistory } from './lab-history';
@@ -9,6 +9,11 @@ import { ToastService } from '../../services/toast';
  * The component is driven through its inputs the way the chart drives it, so
  * these cover the behaviour a reader sees: which dates are on offer, which are
  * being compared, and what each one says.
+ *
+ * The comparison is a grid — a parameter to a row, a picked date to a column —
+ * so most of what is worth asserting is that the two stay in step: a row's
+ * cells must line up with the columns, or a figure ends up under the wrong
+ * date.
  */
 
 /** Records every path asked for, so a test can assert what was requested. */
@@ -59,7 +64,19 @@ function history(partial: Partial<LabTestHistory> = {}): LabTestHistory {
   };
 }
 
-function run(date: string, orderId: number, value: string, flag: string, numeric: number | null) {
+/**
+ * `rangeStatus` is what the server works out from the parameter's own bounds.
+ * It defaults to the flag here because that is what the two agree on in real
+ * data; the tests that care pass it explicitly.
+ */
+function run(
+  date: string,
+  orderId: number,
+  value: string,
+  flag: string,
+  numeric: number | null,
+  rangeStatus = flag === 'High' || flag === 'Low' ? flag : ''
+) {
   return {
     orderId,
     orderCode: `LAB-${date.replace(/-/g, '')}-${orderId}`,
@@ -78,6 +95,7 @@ function run(date: string, orderId: number, value: string, flag: string, numeric
         referenceRange: '12.0-16.0',
         value,
         flag,
+        rangeStatus,
         numericValue: numeric,
         remarks: '',
       },
@@ -131,7 +149,8 @@ describe('LabHistoryComponent', () => {
 
     expect(api.calls).toEqual(['patients/42/labs/7/history', 'patients/42/labs/9/history']);
     expect(component.entryCount).toBe(0);
-    expect(component.compareGroups.every((g) => g.rows.length === 0)).toBe(true);
+    expect(component.compareColumns).toEqual([]);
+    expect(component.compareRows.every((r) => r.cells.length === 0)).toBe(true);
   });
 
   it('refetches when the patient changes', () => {
@@ -161,7 +180,8 @@ describe('LabHistoryComponent', () => {
   it('opens with the most recent readings already compared', () => {
     open();
     expect(component.selectedCount).toBe(3);
-    expect(component.compareGroups[0].rows.length).toBe(3);
+    expect(component.compareColumns.length).toBe(3);
+    expect(component.compareRows[0].cells.length).toBe(3);
   });
 
   it('selects and deselects individual dates', () => {
@@ -171,22 +191,23 @@ describe('LabHistoryComponent', () => {
 
     component.toggle(301);
     expect(component.isSelected(301)).toBe(true);
-    expect(component.compareGroups[0].rows.map((r) => r.orderId)).toEqual([301]);
+    expect(component.compareColumns.map((c) => c.orderId)).toEqual([301]);
 
     component.toggle(105);
     expect(component.selectedCount).toBe(2);
-    expect(component.compareGroups[0].rows.map((r) => r.orderId)).toEqual([301, 105]);
+    expect(component.compareColumns.map((c) => c.orderId)).toEqual([301, 105]);
 
     component.toggle(301);
     expect(component.isSelected(301)).toBe(false);
-    expect(component.compareGroups[0].rows.map((r) => r.orderId)).toEqual([105]);
+    expect(component.compareColumns.map((c) => c.orderId)).toEqual([105]);
   });
 
   it('clears the whole selection', () => {
     open();
     component.clearSelection();
     expect(component.selectedCount).toBe(0);
-    expect(component.compareGroups[0].rows).toEqual([]);
+    expect(component.compareColumns).toEqual([]);
+    expect(component.compareRows[0].cells).toEqual([]);
   });
 
   it('selects every date on file', () => {
@@ -200,41 +221,68 @@ describe('LabHistoryComponent', () => {
   // What the comparison says
   // ----------------------------------------------------------
 
-  it('shows each selected date against its own reading', () => {
+  it('puts each selected date in its own column', () => {
     open();
-    const rows = component.compareGroups[0].rows;
-    expect(rows.map((r) => [r.resultDate.slice(0, 10), r.value, r.flag])).toEqual([
-      ['2026-11-25', '13.8', 'Normal'],
-      ['2026-10-10', '13.4', 'Normal'],
-      ['2026-08-15', '11.8', 'Low'],
+    expect(component.compareColumns.map((c) => [c.resultDate.slice(0, 10), c.orderCode])).toEqual([
+      ['2026-11-25', 'LAB-20261125-301'],
+      ['2026-10-10', 'LAB-20261010-202'],
+      ['2026-08-15', 'LAB-20260815-105'],
     ]);
   });
 
-  it('keeps the comparison newest first however the dates were ticked', () => {
+  it('lays each parameter across the columns, in step with them', () => {
+    open();
+    const row = component.compareRows[0];
+    expect(row.name).toBe('Hemoglobin');
+    expect(row.unit).toBe('g/dL');
+    expect(row.referenceRange).toBe('12.0-16.0');
+    expect(row.cells.map((c) => [c.orderId, c.value, c.flag])).toEqual([
+      [301, '13.8', 'Normal'],
+      [202, '13.4', 'Normal'],
+      [105, '11.8', 'Low'],
+    ]);
+  });
+
+  it('gives every parameter a row, each the width of the selection', () => {
+    api.response = history({
+      parameters: [
+        { id: 11, name: 'Hemoglobin', unit: 'g/dL', referenceRange: '12.0-16.0' },
+        { id: 12, name: 'Hematocrit', unit: '%', referenceRange: '36-46' },
+      ],
+      entries: [
+        {
+          ...run('2026-11-25', 301, '13.8', 'Normal', 13.8),
+          values: [
+            { parameterId: 11, parameterName: 'Hemoglobin', unit: 'g/dL', referenceRange: '12.0-16.0', value: '13.8', flag: 'Normal', rangeStatus: '', numericValue: 13.8, remarks: '' },
+            { parameterId: 12, parameterName: 'Hematocrit', unit: '%', referenceRange: '36-46', value: '41', flag: 'Normal', rangeStatus: '', numericValue: 41, remarks: '' },
+          ],
+        },
+      ],
+    });
+    open();
+
+    expect(component.compareRows.map((r) => r.name)).toEqual(['Hemoglobin', 'Hematocrit']);
+    expect(component.compareRows.every((r) => r.cells.length === component.compareColumns.length)).toBe(true);
+    expect(component.compareRows[1].cells[0].value).toBe('41');
+  });
+
+  it('keeps the columns newest first however the dates were ticked', () => {
     open();
     component.clearSelection();
     component.toggle(105); // oldest first
     component.toggle(301);
-    expect(component.compareGroups[0].rows.map((r) => r.orderId)).toEqual([301, 105]);
+    expect(component.compareColumns.map((c) => c.orderId)).toEqual([301, 105]);
+    expect(component.compareRows[0].cells.map((c) => c.value)).toEqual(['13.8', '11.8']);
   });
 
-  it('trends numeric readings against the next-older one shown', () => {
-    open();
-    const rows = component.compareGroups[0].rows;
-    expect(rows[0].delta).toBe(0.4); // 13.8 from 13.4
-    expect(rows[1].delta).toBe(1.6); // 13.4 from 11.8
-    expect(rows[2].delta).toBeNull(); // nothing older is being compared
-  });
-
-  it('retrends when a middle date is dropped', () => {
+  it('closes the gap when a middle date is dropped', () => {
     open();
     component.toggle(202);
-    const rows = component.compareGroups[0].rows;
-    expect(rows.map((r) => r.orderId)).toEqual([301, 105]);
-    expect(rows[0].delta).toBe(2); // 13.8 straight from 11.8
+    expect(component.compareColumns.map((c) => c.orderId)).toEqual([301, 105]);
+    expect(component.compareRows[0].cells.map((c) => c.orderId)).toEqual([301, 105]);
   });
 
-  it('leaves non-numeric readings untrended and shown as written', () => {
+  it('shows a reading that is not a number as it was written', () => {
     api.response = history({
       parameters: [{ id: 11, name: 'Urine Protein', unit: '', referenceRange: 'Negative' }],
       entries: [
@@ -244,24 +292,96 @@ describe('LabHistoryComponent', () => {
     });
     open();
 
-    const rows = component.compareGroups[0].rows;
-    expect(rows.map((r) => r.value)).toEqual(['Trace', 'Negative']);
-    expect(rows.every((r) => r.delta === null)).toBe(true);
+    const cells = component.compareRows[0].cells;
+    expect(cells.map((c) => c.value)).toEqual(['Trace', 'Negative']);
+    expect(cells.every((c) => c.numericValue === null)).toBe(true);
   });
 
-  it('does not trend a number against a word', () => {
+  it('leaves a cell under a date that has no reading for the parameter', () => {
     api.response = history({
-      entries: [run('2026-11-25', 301, '13.8', 'Normal', 13.8), run('2026-10-10', 202, 'Hemolysed', '', null)],
+      entries: [
+        run('2026-11-25', 301, '13.8', 'Normal', 13.8),
+        { ...run('2026-10-10', 202, '', '', null), values: [] },
+      ],
     });
     open();
-    expect(component.compareGroups[0].rows[0].delta).toBeNull();
+
+    const cells = component.compareRows[0].cells;
+    expect(cells.map((c) => c.orderId)).toEqual([301, 202]);
+    expect(component.valueLabel(cells[1].value)).toBe('—');
   });
 
   it('marks an empty reading rather than reading it as a zero', () => {
     api.response = history({ entries: [run('2026-11-25', 301, '', '', null)] });
     open();
-    expect(component.valueLabel(component.compareGroups[0].rows[0].value)).toBe('—');
+    expect(component.valueLabel(component.compareRows[0].cells[0].value)).toBe('—');
     expect(component.flagPill('')).toContain('pill--neutral');
+  });
+
+  // ----------------------------------------------------------
+  // Where a reading sits against its own range
+  // ----------------------------------------------------------
+
+  it('marks a reading above its range with a red up arrow', () => {
+    api.response = history({ entries: [run('2026-11-25', 301, '17.2', 'High', 17.2)] });
+    open();
+
+    const cell = component.compareRows[0].cells[0];
+    expect(cell.rangeStatus).toBe('High');
+    expect(component.rangeMark(cell.rangeStatus)).toBe('↑');
+    expect(component.rangeMarkClass(cell.rangeStatus)).toContain('range-mark--high');
+    expect(component.rangeMarkLabel(cell.rangeStatus)).toBe('Above reference range');
+  });
+
+  it('marks a reading below its range with a blue down arrow', () => {
+    api.response = history({ entries: [run('2026-11-25', 301, '9.4', 'Low', 9.4)] });
+    open();
+
+    const cell = component.compareRows[0].cells[0];
+    expect(cell.rangeStatus).toBe('Low');
+    expect(component.rangeMark(cell.rangeStatus)).toBe('↓');
+    expect(component.rangeMarkClass(cell.rangeStatus)).toContain('range-mark--low');
+    expect(component.rangeMarkLabel(cell.rangeStatus)).toBe('Below reference range');
+  });
+
+  it('leaves a reading inside its range unmarked, boundaries included', () => {
+    // 12.0 and 16.0 are the bounds themselves, and a reading on a bound is in
+    // range — which is why the server sends no standing for them.
+    api.response = history({
+      entries: [
+        run('2026-11-25', 301, '16.0', 'Normal', 16),
+        run('2026-10-10', 202, '13.4', 'Normal', 13.4),
+        run('2026-08-15', 105, '12.0', 'Normal', 12),
+      ],
+    });
+    open();
+
+    expect(component.compareRows[0].cells.map((c) => component.rangeMark(c.rangeStatus)))
+      .toEqual(['', '', '']);
+  });
+
+  it('leaves a reading unmarked when there was no range to judge it by', () => {
+    // A low flag was recorded, but the server sent no range standing — bounds
+    // it could not read. The arrow is the one thing that must not be guessed.
+    api.response = history({ entries: [run('2026-11-25', 301, 'Trace', 'Low', null, '')] });
+    open();
+    expect(component.rangeMark(component.compareRows[0].cells[0].rangeStatus)).toBe('');
+  });
+
+  it('judges each date on its own range, never against another date', () => {
+    // Falling month on month, every reading still inside the range: a trend
+    // view would mark these, a range view must not.
+    api.response = history({
+      entries: [
+        run('2026-11-25', 301, '15.9', 'Normal', 15.9),
+        run('2026-10-10', 202, '14.2', 'Normal', 14.2),
+        run('2026-08-15', 105, '12.6', 'Normal', 12.6),
+      ],
+    });
+    open();
+
+    expect(component.compareRows[0].cells.map((c) => component.rangeMark(c.rangeStatus)))
+      .toEqual(['', '', '']);
   });
 
   it('flags high and low readings with the console status colours', () => {
@@ -288,7 +408,7 @@ describe('LabHistoryComponent', () => {
     });
     open();
 
-    expect(component.compareGroups).toEqual([]);
+    expect(component.compareRows).toEqual([]);
     expect(component.narrativeRows.map((r) => r.findings)).toEqual(['Normal study.', 'Small cyst noted.']);
   });
 
@@ -301,7 +421,8 @@ describe('LabHistoryComponent', () => {
     open();
     expect(component.entryCount).toBe(0);
     expect(component.selectedCount).toBe(0);
-    expect(component.compareGroups[0].rows).toEqual([]);
+    expect(component.compareColumns).toEqual([]);
+    expect(component.compareRows[0].cells).toEqual([]);
     expect(component.errorMessage).toBe('');
   });
 
@@ -339,7 +460,26 @@ describe('LabHistoryComponent', () => {
 
     component.clearSelection();
     component.toggle(489); // the last one, beyond the first page
-    expect(component.compareGroups[0].rows.map((r) => r.orderId)).toEqual([489]);
+    expect(component.compareColumns.map((c) => c.orderId)).toEqual([489]);
+  });
+
+  it('tells apart two readings taken on the same day', () => {
+    api.response = history({
+      entries: [
+        run('2026-11-25', 301, '13.8', 'Normal', 13.8),
+        run('2026-11-25', 300, '12.9', 'Normal', 12.9),
+      ],
+    });
+    open();
+
+    // Same date in both headings, so the record id is the only thing that
+    // says which column is which — which is why it is shown under the date.
+    const dates = component.compareColumns.map((c) => c.resultDate);
+    expect(dates[0]).toBe(dates[1]);
+    expect(component.compareColumns.map((c) => c.orderCode)).toEqual([
+      'LAB-20261125-301',
+      'LAB-20261125-300',
+    ]);
   });
 
   // ----------------------------------------------------------

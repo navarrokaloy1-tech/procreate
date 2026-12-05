@@ -11,7 +11,11 @@ export interface LabOrder {
   orderCode: string;
   visitCode: string;
   patientId: number;
+  /** "Dela Cruz, Juan" - the listing form the API formats. */
   patientName: string;
+  /** The stored name parts. Sorting runs on these, never on the label. */
+  patientFirstName: string;
+  patientLastName: string;
   patientCode: string;
   testName: string;
   testCode: string;
@@ -24,6 +28,8 @@ export interface LabOrder {
   isAbnormal: boolean;
   /** 'parameters' for measured tests, 'narrative' for studies that are read. */
   resultKind: string;
+  /** Whether this study files images - see the API's LabImaging. */
+  allowsImages: boolean;
   orderedDate: string;
   collectedDate: string | null;
   releasedDate: string | null;
@@ -48,9 +54,26 @@ export class LabOrders implements OnInit, OnDestroy {
   departments: DepartmentTab[] = [];
   activeDepartment = 'Laboratory';
 
-  readonly stageFilters =
-    ['All Orders', 'Pending', 'In Progress', 'For Reading', 'Completed', 'Cancelled'];
-  activeStage = 'All Orders';
+  /**
+   * The console opens on In Progress: what the desk needs is the work in
+   * hand, not a list of everything ever ordered.
+   */
+  static readonly DEFAULT_STAGE = 'In Progress';
+
+  /** Used until the API answers, and if it never does. */
+  static readonly DEFAULT_STAGES =
+    ['Pending', 'In Progress', 'For Reading', 'Completed', 'Cancelled', 'All Orders'];
+
+  /**
+   * The stage tabs for the department in view, in the order the API serves
+   * them: the working stages first and All Orders last. The laboratory has no
+   * For Reading tab at all - a med-tech encodes the result and the order
+   * stays In Progress until it is released - so the strip is per department
+   * rather than a fixed list here.
+   */
+  stageFilters: string[] = [...LabOrders.DEFAULT_STAGES];
+
+  activeStage = LabOrders.DEFAULT_STAGE;
 
   searchTerm = '';
 
@@ -89,6 +112,7 @@ export class LabOrders implements OnInit, OnDestroy {
 
     this.subscriptions.add(searchSub);
     this.loadDepartments();
+    this.loadStages();
     this.loadOrders();
   }
 
@@ -120,6 +144,39 @@ export class LabOrders implements OnInit, OnDestroy {
     });
   }
 
+  /**
+   * The stage tabs this department offers. Asked of the API rather than
+   * decided here, so the laboratory's missing reading step is settled in one
+   * place - the same code that maps a stored status to a stage label.
+   */
+  loadStages(): void {
+    this.apiService
+      .get<{ stages: string[]; defaultStage: string }>('lab/stages', {
+        department: this.activeDepartment,
+      })
+      .subscribe({
+        next: (response) => {
+          this.stageFilters = Array.isArray(response?.stages) && response.stages.length > 0
+            ? response.stages
+            : [...LabOrders.DEFAULT_STAGES];
+
+          // A tab that has just gone cannot stay selected.
+          if (!this.stageFilters.includes(this.activeStage)) {
+            this.activeStage = this.stageFilters.includes(LabOrders.DEFAULT_STAGE)
+              ? LabOrders.DEFAULT_STAGE
+              : this.stageFilters[0];
+            this.pageIndex = 0;
+            this.loadOrders();
+          }
+          this.cdr.markForCheck();
+        },
+        error: () => {
+          this.stageFilters = [...LabOrders.DEFAULT_STAGES];
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
   loadOrders(): void {
     this.isLoading = true;
     this.apiService
@@ -149,8 +206,10 @@ export class LabOrders implements OnInit, OnDestroy {
     // chip across tabs would show an empty list under a filter that looks live.
     this.clearScanFilter();
     this.activeDepartment = department;
-    this.activeStage = 'All Orders';
+    // Every tab opens on the work in hand, as the module itself does.
+    this.activeStage = LabOrders.DEFAULT_STAGE;
     this.pageIndex = 0;
+    this.loadStages();
     this.loadOrders();
   }
 
@@ -166,7 +225,7 @@ export class LabOrders implements OnInit, OnDestroy {
 
   clearFilters(): void {
     this.searchTerm = '';
-    this.activeStage = 'All Orders';
+    this.activeStage = LabOrders.DEFAULT_STAGE;
     this.clearScanFilter();
     this.loadOrders();
   }
@@ -414,15 +473,15 @@ export class LabOrders implements OnInit, OnDestroy {
     }
   }
 
-  /** Two-letter monogram for the row avatar. */
-  initials(name: string): string {
-    return (name ?? '')
-      .split(' ')
-      .filter((part) => part.trim())
-      .slice(0, 2)
-      .map((part) => part.trim()[0])
-      .join('')
-      .toUpperCase();
+  /**
+   * Two-letter monogram for the row avatar, built from the stored name parts
+   * rather than from the label: splitting "Dela Cruz, Juan" on spaces would
+   * give DC, which is neither of their initials.
+   */
+  initials(order: { patientFirstName?: string; patientLastName?: string }): string {
+    const first = (order.patientFirstName ?? '').trim();
+    const last = (order.patientLastName ?? '').trim();
+    return `${last[0] ?? ''}${first[0] ?? ''}`.toUpperCase();
   }
 
   countFor(department: string): number {
@@ -430,7 +489,9 @@ export class LabOrders implements OnInit, OnDestroy {
   }
 
   get hasFilters(): boolean {
-    return !!this.searchTerm || this.activeStage !== 'All Orders' || !!this.scanFilter;
+    return !!this.searchTerm
+      || this.activeStage !== LabOrders.DEFAULT_STAGE
+      || !!this.scanFilter;
   }
 
   // ----------------------------------------------------------
@@ -442,15 +503,20 @@ export class LabOrders implements OnInit, OnDestroy {
    * the range readout — works off this rather than the raw list.
    */
   get visibleOrders(): LabOrder[] {
-    if (!this.scanFilter) return this.orders;
-
     const term = this.scanFilter.toLowerCase();
-    return this.orders.filter(
-      (o) =>
-        o.specimenBarcode?.toLowerCase() === term ||
-        o.patientCode?.toLowerCase() === term ||
-        o.orderCode?.toLowerCase() === term
-    );
+
+    // Filtering first, then sorting: a filtered list is still A-Z, which it
+    // would not be if the sort ran only over the whole set.
+    const matching = this.scanFilter
+      ? this.orders.filter(
+          (o) =>
+            o.specimenBarcode?.toLowerCase() === term ||
+            o.patientCode?.toLowerCase() === term ||
+            o.orderCode?.toLowerCase() === term
+        )
+      : this.orders;
+
+    return [...matching].sort(LabOrders.bySurname);
   }
 
   /**
@@ -498,12 +564,16 @@ export class LabOrders implements OnInit, OnDestroy {
   get patientGroups(): {
     patientId: number;
     patientName: string;
+    patientFirstName: string;
+    patientLastName: string;
     patientCode: string;
     orders: LabOrder[];
   }[] {
     const groups = new Map<number, {
       patientId: number;
       patientName: string;
+      patientFirstName: string;
+      patientLastName: string;
       patientCode: string;
       orders: LabOrder[];
     }>();
@@ -514,6 +584,8 @@ export class LabOrders implements OnInit, OnDestroy {
         group = {
           patientId: order.patientId,
           patientName: order.patientName,
+          patientFirstName: order.patientFirstName,
+          patientLastName: order.patientLastName,
           patientCode: order.patientCode,
           orders: [],
         };
@@ -522,9 +594,23 @@ export class LabOrders implements OnInit, OnDestroy {
       group.orders.push(order);
     }
 
-    return Array.from(groups.values()).sort((a, b) =>
-      a.patientName.localeCompare(b.patientName),
-    );
+    // A-Z by surname, then by first name when two patients share one.
+    // Sorted on the stored parts, never on the formatted label and never by
+    // splitting a full name, so "Dela Cruz" stays one surname.
+    return Array.from(groups.values()).sort(LabOrders.bySurname);
+  }
+
+  /** The module's one sort order, so every list in it agrees. */
+  static bySurname(
+    a: { patientLastName: string; patientFirstName: string },
+    b: { patientLastName: string; patientFirstName: string },
+  ): number {
+    const surname = (a.patientLastName ?? '').localeCompare(
+      b.patientLastName ?? '', undefined, { sensitivity: 'base' });
+    if (surname !== 0) return surname;
+
+    return (a.patientFirstName ?? '').localeCompare(
+      b.patientFirstName ?? '', undefined, { sensitivity: 'base' });
   }
 
   onPageChange(page: number): void {

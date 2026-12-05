@@ -1,4 +1,4 @@
-<!--
+﻿<!--
   One test's history for one patient. The sheet stays until it is dismissed —
   clicking the backdrop does not close it, the same as every other modal here.
 -->
@@ -97,59 +97,57 @@
               Tick a date above to put its result in the comparison.
             </p>
 
-            <!-- Measured tests: one block per parameter, newest reading first -->
+            <!--
+              Measured tests: one grid, a parameter to a row and a picked date
+              to a column, so one figure can be followed across the dates.
+            -->
             <ng-container *ngIf="selectedCount > 0 && history.resultKind === 'parameters'">
-              <div class="compare" *ngFor="let group of compareGroups">
-                <div class="compare__head">
-                  <span class="compare__name">{{ group.name }}</span>
-                  <span class="compare__range" *ngIf="group.referenceRange">
-                    Reference {{ group.referenceRange }}{{ group.unit ? ' ' + group.unit : '' }}
-                  </span>
-                </div>
-
-                <div class="table-wrap">
-                  <table class="data-table">
-                    <thead>
-                      <tr>
-                        <th>Date</th>
-                        <th>Result</th>
-                        <th>Reference Range</th>
-                        <th>Status</th>
-                        <th>Change</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr *ngFor="let row of group.rows" [class.row--flagged]="isAbnormalFlag(row.flag)">
-                        <td>
-                          <span class="compare__date">{{ row.resultDate | date: 'MMM d, y' }}</span>
-                          <span class="compare__order cell-code">{{ row.orderCode }}</span>
-                        </td>
-                        <td>
-                          <span class="compare__value">{{ valueLabel(row.value) }}</span>
-                          <!-- A unit belongs on a measurement, not on "Hemolysed". -->
-                          <span class="compare__unit" *ngIf="row.unit && row.numericValue !== null">{{ row.unit }}</span>
-                        </td>
-                        <td>
-                          {{ row.referenceRange || '&mdash;' }}
-                          <span class="compare__unit" *ngIf="row.referenceRange && row.unit">{{ row.unit }}</span>
-                        </td>
-                        <td><span [class]="flagPill(row.flag)">{{ flagLabel(row.flag) }}</span></td>
-                        <td>
-                          <span [class]="deltaClass(row.delta)" *ngIf="row.delta !== null">
-                            <app-icon
-                              name="trending-up"
-                              [size]="13"
-                              class="delta__icon"
-                              *ngIf="row.delta !== 0"
-                            ></app-icon>
-                            {{ deltaLabel(row.delta) }}
-                          </span>
-                          <span class="text-muted" *ngIf="row.delta === null">&mdash;</span>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
+              <div class="table-wrap compare-grid">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th class="compare-grid__param">Parameter</th>
+                      <th class="compare-grid__ref">Reference Range</th>
+                      <!--
+                        The record id sits under its date, because two readings
+                        can fall on the same day and the date alone would not
+                        say which column is which.
+                      -->
+                      <th class="compare-grid__date" *ngFor="let column of compareColumns">
+                        <span class="compare__date">{{ column.resultDate | date: 'MMM d, y' }}</span>
+                        <span class="compare__order cell-code">{{ column.orderCode }}</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr *ngFor="let row of compareRows">
+                      <th scope="row" class="compare-grid__param">
+                        <span class="compare__name">{{ row.name }}</span>
+                        <!-- The unit belongs to the parameter, not to each
+                             figure: it would say nothing about "Hemolysed". -->
+                        <span class="compare__unit" *ngIf="row.unit">{{ row.unit }}</span>
+                      </th>
+                      <td class="compare-grid__ref">{{ row.referenceRange || '—' }}</td>
+                      <td
+                        *ngFor="let cell of row.cells"
+                        [class.cell--flagged]="isAbnormalFlag(cell.flag)"
+                      >
+                        <span class="compare__value">
+                          <!-- How this one reading stands against its own
+                               range. Never a comparison with another date. -->
+                          <span
+                            *ngIf="rangeMark(cell.rangeStatus)"
+                            [class]="rangeMarkClass(cell.rangeStatus)"
+                            [attr.title]="rangeMarkLabel(cell.rangeStatus)"
+                            [attr.aria-label]="rangeMarkLabel(cell.rangeStatus)"
+                            >{{ rangeMark(cell.rangeStatus) }}</span
+                          >{{ valueLabel(cell.value) }}
+                        </span>
+                        <span [class]="flagPill(cell.flag) + ' pill--sm'">{{ flagLabel(cell.flag) }}</span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             </ng-container>
 

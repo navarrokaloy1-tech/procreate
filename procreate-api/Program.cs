@@ -1,6 +1,8 @@
 using ProCreateApi.Data;
 using ProCreateApi.Services.Appointments;
+using ProCreateApi.Services.Audit;
 using ProCreateApi.Services.Auth;
+using ProCreateApi.Services.Scheduling;
 using ProCreateApi.Services.Clinic;
 using ProCreateApi.Services.Inventory;
 using ProCreateApi.Services.Pdf;
@@ -58,6 +60,14 @@ builder.Services.AddScoped<IEmailSender, EmailSender>();
 // Shared by the front-desk and patient booking paths so both enforce the
 // same idea of a full block.
 builder.Services.AddScoped<BatchBooking>();
+
+// When a doctor is away - a whole date, or a window of one. Shared for the
+// same reason: the desk and the portal must agree on who is available.
+builder.Services.AddScoped<DoctorAvailability>();
+
+// Who changed which clinical record. Staged on the context by the controller
+// that made the change, so the entry and the change commit together.
+builder.Services.AddScoped<AuditTrail>();
 
 builder.Services.AddScoped<QueueAllocator>();
 
@@ -262,6 +272,51 @@ using (var scope = app.Services.CreateScope())
             """);
         db.Database.ExecuteSqlRaw("""CREATE UNIQUE INDEX IF NOT EXISTS "IX_ClinicHolidays_Date" ON "ClinicHolidays" ("Date")""");
 
+        // Images filed against a diagnostic order, and the trail of who changed
+        // which clinical record. Both came after EnsureCreated first ran.
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS "LabOrderImages" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_LabOrderImages" PRIMARY KEY AUTOINCREMENT,
+                "LabOrderId" INTEGER NOT NULL,
+                "PatientId" INTEGER NOT NULL,
+                "FileName" TEXT NOT NULL DEFAULT '',
+                "ContentType" TEXT NOT NULL DEFAULT '',
+                "SizeBytes" INTEGER NOT NULL DEFAULT 0,
+                "Caption" TEXT NOT NULL DEFAULT '',
+                "UploadedBy" TEXT NOT NULL DEFAULT '',
+                "UploadedByUserId" INTEGER NULL,
+                "UploadedAt" TEXT NOT NULL,
+                "Content" BLOB NOT NULL,
+                CONSTRAINT "FK_LabOrderImages_LabOrders_LabOrderId" FOREIGN KEY ("LabOrderId") REFERENCES "LabOrders" ("Id") ON DELETE CASCADE
+            )
+            """);
+        db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_LabOrderImages_LabOrderId" ON "LabOrderImages" ("LabOrderId")""");
+        db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_LabOrderImages_PatientId" ON "LabOrderImages" ("PatientId")""");
+
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS "AuditLogs" (
+                "Id" INTEGER NOT NULL CONSTRAINT "PK_AuditLogs" PRIMARY KEY AUTOINCREMENT,
+                "EntityType" TEXT NOT NULL DEFAULT '',
+                "EntityId" INTEGER NOT NULL DEFAULT 0,
+                "PatientId" INTEGER NULL,
+                "Action" TEXT NOT NULL DEFAULT '',
+                "PerformedByUserId" INTEGER NULL,
+                "PerformedBy" TEXT NOT NULL DEFAULT '',
+                "PerformedByRole" TEXT NOT NULL DEFAULT '',
+                "Details" TEXT NOT NULL DEFAULT '',
+                "CreatedAt" TEXT NOT NULL
+            )
+            """);
+        db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_AuditLogs_EntityType_EntityId" ON "AuditLogs" ("EntityType", "EntityId")""");
+        db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_AuditLogs_CreatedAt" ON "AuditLogs" ("CreatedAt")""");
+
+        // A doctor can now be away for part of a day, which means more than one
+        // row against the same date. The old unique index would refuse the
+        // second one, so it is replaced with a plain one. Existing rows are
+        // untouched and still read as whole days.
+        db.Database.ExecuteSqlRaw("""DROP INDEX IF EXISTS "IX_DoctorDaysOff_DoctorId_Date" """);
+        db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_DoctorDaysOff_DoctorId_Date" ON "DoctorDaysOff" ("DoctorId", "Date")""");
+
         // Columns added to existing tables after EnsureCreated first ran.
         foreach (var (table, column, definition) in new[]
                  {
@@ -269,6 +324,16 @@ using (var scope = app.Services.CreateScope())
                      ("LabOrders", "CancelledAt", "TEXT NULL"),
                      ("LabOrders", "CancelledBy", "TEXT NOT NULL DEFAULT ''"),
                      ("LabOrders", "CancelReason", "TEXT NOT NULL DEFAULT ''"),
+                     // Who wrote a note, and whether it has since been edited.
+                     ("SoapNotes", "CreatedByUserId", "INTEGER NULL"),
+                     ("SoapNotes", "LastEditedAt", "TEXT NULL"),
+                     ("SoapNotes", "LastEditedBy", "TEXT NOT NULL DEFAULT ''"),
+                     ("SoapNotes", "LastEditedByUserId", "INTEGER NULL"),
+                     // Part-day out-of-office windows. Existing rows default to
+                     // the whole day, which is what they have always meant.
+                     ("DoctorDaysOff", "IsAllDay", "INTEGER NOT NULL DEFAULT 1"),
+                     ("DoctorDaysOff", "StartTime", "TEXT NOT NULL DEFAULT ''"),
+                     ("DoctorDaysOff", "EndTime", "TEXT NOT NULL DEFAULT ''"),
                  })
         {
             var columns = db.Database

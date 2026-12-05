@@ -1,6 +1,7 @@
 using ProCreateApi.Data;
 using ProCreateApi.Models;
 using ProCreateApi.Services.Appointments;
+using ProCreateApi.Services.Scheduling;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,11 +14,14 @@ public class AppointmentsController : ControllerBase
     private readonly AppDbContext _db;
 
     private readonly BatchBooking _booking;
+    private readonly DoctorAvailability _availability;
 
-    public AppointmentsController(AppDbContext db, BatchBooking booking)
+    public AppointmentsController(
+        AppDbContext db, BatchBooking booking, DoctorAvailability availability)
     {
         _db = db;
         _booking = booking;
+        _availability = availability;
     }
 
     /// <summary>Statuses shown in the calendar legend, in workflow order.</summary>
@@ -321,20 +325,12 @@ public class AppointmentsController : ControllerBase
         if (!doctor.IsActive)
             return BadRequest(new { message = "Selected doctor is inactive." });
 
-        // Leave, a conference, a hospital duty — set ahead of time against this
-        // one date, and it overrides whatever the weekly schedule says.
-        var dayOff = await _db.DoctorDaysOff
-            .FirstOrDefaultAsync(d => d.DoctorId == doctor.Id && d.Date == date);
-
-        if (dayOff is not null)
-        {
-            return BadRequest(new
-            {
-                message = dayOff.Reason.Length > 0
-                    ? $"Dr. {doctor.LastName} is away on {date:MMMM d} ({dayOff.Reason})."
-                    : $"Dr. {doctor.LastName} is away on {date:MMMM d}."
-            });
-        }
+        // Leave, a conference, a hospital duty - set ahead of time against this
+        // one date, and it overrides whatever the weekly schedule says. A block
+        // can cover the whole date or a window of it, so the time is part of
+        // the question; see DoctorAvailability, which the portal reads too.
+        var away = await _availability.BookingRefusalAsync(doctor, request.ScheduledAt);
+        if (away is not null) return BadRequest(new { message = away });
 
         var day = (int)request.ScheduledAt.DayOfWeek;
         var slot = doctor.Schedules.FirstOrDefault(s => s.DayOfWeek == day);

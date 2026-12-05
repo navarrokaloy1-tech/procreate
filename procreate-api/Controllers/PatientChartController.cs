@@ -2,7 +2,10 @@
 using System.Text.Json;
 using ProCreateApi.Data;
 using ProCreateApi.Models;
+using ProCreateApi.Services.Audit;
+using ProCreateApi.Services.Auth;
 using ProCreateApi.Services.Clinic;
+using ProCreateApi.Services.Lab;
 using ProCreateApi.Services.Pdf;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -58,12 +61,15 @@ public class PatientChartController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ClinicSettings _clinic;
     private readonly ResultSheetPdf _pdf;
+    private readonly AuditTrail _audit;
 
-    public PatientChartController(AppDbContext db, ClinicSettings clinic, ResultSheetPdf pdf)
+    public PatientChartController(
+        AppDbContext db, ClinicSettings clinic, ResultSheetPdf pdf, AuditTrail audit)
     {
         _db = db;
         _clinic = clinic;
         _pdf = pdf;
+        _audit = audit;
     }
 
     // ----------------------------------------------------------
@@ -151,7 +157,7 @@ public class PatientChartController : ControllerBase
                 o.LabTest.Category.Name,
                 o.LabTest.Name,
                 o.Status,
-                StageFor(o.Status),
+                LabStages.For(o.Status, o.LabTest.Category.Department),
                 o.IsAbnormal,
                 o.LabTest.Parameters.Count > 0 ? "parameters" : "narrative",
                 o.ReleasedAt ?? o.ProcessedAt ?? o.Visit.VisitDate,
@@ -257,7 +263,7 @@ public class PatientChartController : ControllerBase
                 e.VisitCode,
                 resultDate = e.ResultDate,
                 e.Status,
-                stage = StageFor(e.Status),
+                stage = LabStages.For(e.Status, test.Category.Department),
                 e.IsAbnormal,
                 e.ResultedBy,
                 e.NarrativeFindings,
@@ -269,6 +275,7 @@ public class PatientChartController : ControllerBase
                     v.ReferenceRange,
                     v.Value,
                     v.Flag,
+                    v.RangeStatus,
                     v.NumericValue,
                     v.Remarks
                 })
@@ -314,32 +321,19 @@ public class PatientChartController : ControllerBase
             .Select(e => new HistoryColumn(e.ResultDate, e.OrderCode))
             .ToList();
 
-        // Each parameter's readings, in the order the entries already carry
-        // (newest first), with the change measured against the next-older one
-        // being printed. Mirrors what the sheet on screen shows; see
-        // lab-history.ts, which applies the same rule to the same data.
-        var blocks = parameters.Select(p =>
-        {
-            var cells = new List<HistoryCell>();
-            var readings = entries
-                .Select(e => (Entry: e, Value: e.Values.First(v => v.ParameterId == p.Id)))
-                .ToList();
-
-            for (var i = 0; i < readings.Count; i++)
+        // A row per parameter, its cells running in step with the columns above
+        // — the grid the screen draws, built from the same data by the same
+        // rule. See lab-history.ts, which transposes the identical history.
+        var rows = parameters.Select(p => new HistoryParameterRow(
+            p.Name,
+            p.Unit,
+            ReferenceRangeText(p),
+            entries.Select(e =>
             {
-                var (entry, value) = readings[i];
-                var older = i + 1 < readings.Count ? readings[i + 1].Value.NumericValue : null;
-                var delta = value.NumericValue is { } now && older is { } before
-                    ? FormatDelta(now - before)
-                    : string.Empty;
-
-                cells.Add(new HistoryCell(
-                    entry.ResultDate, entry.OrderCode, value.Value, value.Flag,
-                    value.NumericValue is not null, delta));
-            }
-
-            return new HistoryParameterBlock(p.Name, p.Unit, ReferenceRangeText(p), cells);
-        }).ToList();
+                var value = e.Values.First(v => v.ParameterId == p.Id);
+                return new HistoryCell(
+                    value.Value, value.Flag, value.RangeStatus, value.NumericValue is not null);
+            }).ToList())).ToList();
 
         var narratives = entries
             .Select(e => new HistoryNarrative(
@@ -348,7 +342,7 @@ public class PatientChartController : ControllerBase
 
         var sheet = new HistorySheet(
             test.Name, test.Code, test.Category.Name, test.Category.Department,
-            columns, blocks, narratives);
+            columns, rows, narratives);
 
         byte[]? qrPng = null;
         if (!string.IsNullOrWhiteSpace(patient.PatientCode))
@@ -403,13 +397,15 @@ public class PatientChartController : ControllerBase
                 parameters.Select(p =>
                 {
                     var reading = o.Results.FirstOrDefault(r => r.TestParameterId == p.Id);
+                    var numeric = ParseNumber(reading?.Value);
                     return new HistoryValue(
                         p.Id, p.Name, p.Unit, ReferenceRangeText(p),
                         reading?.Value ?? string.Empty,
                         // Blank rather than "Normal" where nothing was entered:
                         // an empty cell has no status to report.
                         string.IsNullOrWhiteSpace(reading?.Value) ? string.Empty : reading!.Flag,
-                        ParseNumber(reading?.Value),
+                        RangeStatusFor(p, numeric),
+                        numeric,
                         reading?.Remarks ?? string.Empty);
                 }).ToList()))
             .OrderByDescending(e => e.ResultDate)
@@ -426,19 +422,39 @@ public class PatientChartController : ControllerBase
 
     private record HistoryValue(
         int ParameterId, string ParameterName, string Unit, string ReferenceRange,
-        string Value, string Flag, decimal? NumericValue, string Remarks);
-
-    /// <summary>Signed, and no finer than the readings themselves are reported.</summary>
-    private static string FormatDelta(decimal change)
-    {
-        var rounded = Math.Round(change, 2);
-        if (rounded == 0) return "no change";
-        var text = rounded.ToString("0.##", CultureInfo.InvariantCulture);
-        return rounded > 0 ? "+" + text : text;
-    }
+        string Value, string Flag, string RangeStatus, decimal? NumericValue, string Remarks);
 
     /// <summary>Statuses that mean a reading exists. Ordered and collected do not.</summary>
     private static readonly string[] ReadStatuses = { "Resulted", "Released" };
+
+    /// <summary>
+    /// Where one reading sits against its own reference range: "High" above the
+    /// upper bound, "Low" below the lower one, blank anywhere else. The bounds
+    /// are inclusive, so a reading exactly on one is in range.
+    ///
+    /// This asks nothing of any other reading. A figure is high because it is
+    /// above the range, never because it is above last month's — which is the
+    /// whole difference between a clinical flag and a trend.
+    ///
+    /// Blank is also what comes back when there is nothing to judge against: a
+    /// reading that is not a number, or a parameter whose bounds are missing or
+    /// unparseable. Better no mark than a confident wrong one. Only the bounds
+    /// the catalogue actually stores are read, so a one-sided range gives one
+    /// possible verdict and a range written in prose gives none.
+    ///
+    /// The same rule the laboratory console applies when results are encoded
+    /// (see LabController.EncodeResults); applied here at read time so the mark
+    /// follows the range as it stands today.
+    /// </summary>
+    private static string RangeStatusFor(TestParameter p, decimal? numeric)
+    {
+        if (numeric is not { } value) return string.Empty;
+
+        if (ParseNumber(p.NormalMin) is { } min && value < min) return "Low";
+        if (ParseNumber(p.NormalMax) is { } max && value > max) return "High";
+
+        return string.Empty;
+    }
 
     /// <summary>
     /// The range as a comparison row should read it: the stored text where the
@@ -492,15 +508,39 @@ public class PatientChartController : ControllerBase
 
         var note = new SoapNote { PatientId = patientId };
         ApplySoapInput(note, input);
-        note.CreatedBy = User.Identity?.Name ?? string.Empty;
+
+        // The author comes off the token. A creator id in the body would be a
+        // client telling the server whose note this is.
+        note.CreatedBy = User.Username();
+        note.CreatedByUserId = User.Id();
         note.CreatedAt = DateTime.UtcNow;
         note.UpdatedAt = note.CreatedAt;
+        // Never edited yet, so no marker and no edit stamp.
+        note.LastEditedAt = null;
+        note.LastEditedBy = string.Empty;
+        note.LastEditedByUserId = null;
 
         _db.SoapNotes.Add(note);
         await _db.SaveChangesAsync();
+
+        _audit.Record(User, AuditEntities.SoapNote, note.Id, AuditActions.Created,
+            $"SOAP note for {note.NoteDate:yyyy-MM-dd} created.", patientId);
+        await _db.SaveChangesAsync();
+
         return Ok(SoapNotePayload(note));
     }
 
+    /// <summary>
+    /// Edits one note. Only the doctor who wrote it may: a consultation note is
+    /// an account of what that clinician saw and decided, so another doctor
+    /// amending it would be putting words in their mouth, and a super
+    /// administrator - who may remove a note entirely - is an administrator
+    /// rather than a clinician and has no business rewriting the clinical
+    /// content either.
+    ///
+    /// Answered from the token against the stored creator, so the rule holds
+    /// for a request made straight to the API with the buttons never drawn.
+    /// </summary>
     [HttpPut("soap-notes/{noteId:int}")]
     public async Task<IActionResult> UpdateSoapNote(int patientId, int noteId, [FromBody] SoapNoteInput input)
     {
@@ -508,24 +548,93 @@ public class PatientChartController : ControllerBase
             .FirstOrDefaultAsync(s => s.Id == noteId && s.PatientId == patientId);
         if (note is null) return NotFound(new { message = "SOAP note not found." });
 
+        var refusal = EditRefusal(note);
+        if (refusal is not null) return StatusCode(StatusCodes.Status403Forbidden, new { message = refusal });
+
+        // The creator and the creation stamp survive every edit: they are what
+        // the note is attributed to and dated by.
+        var createdBy = note.CreatedBy;
+        var createdByUserId = note.CreatedByUserId;
+        var createdAt = note.CreatedAt;
+
         ApplySoapInput(note, input);
-        note.UpdatedAt = DateTime.UtcNow;
+
+        note.CreatedBy = createdBy;
+        note.CreatedByUserId = createdByUserId;
+        note.CreatedAt = createdAt;
+
+        var now = DateTime.UtcNow;
+        note.UpdatedAt = now;
+        note.LastEditedAt = now;
+        note.LastEditedBy = User.Username();
+        note.LastEditedByUserId = User.Id();
+
+        _audit.Record(User, AuditEntities.SoapNote, note.Id, AuditActions.Updated,
+            $"SOAP note for {note.NoteDate:yyyy-MM-dd} edited by its author.", patientId);
 
         await _db.SaveChangesAsync();
         return Ok(SoapNotePayload(note));
     }
 
+    /// <summary>
+    /// Removes a note. Super administrators only - a consultation note is part
+    /// of the clinical record, and taking one out of a chart is an
+    /// administrative act, not a clinical one. The note's author cannot do it
+    /// either; they edit, and somebody accountable deletes.
+    /// </summary>
     [HttpDelete("soap-notes/{noteId:int}")]
     public async Task<IActionResult> DeleteSoapNote(int patientId, int noteId)
     {
+        if (!User.IsSuperAdmin())
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { message = "Only a Super Admin can delete a SOAP note." });
+
         var note = await _db.SoapNotes
             .FirstOrDefaultAsync(s => s.Id == noteId && s.PatientId == patientId);
         if (note is null) return NotFound();
 
-        // The files go with it — the FK cascades.
+        // The entry outlives the note, so it carries enough to say what went.
+        _audit.Record(User, AuditEntities.SoapNote, note.Id, AuditActions.Deleted,
+            $"SOAP note for {note.NoteDate:yyyy-MM-dd}, written by " +
+            $"{(note.CreatedBy.Length > 0 ? note.CreatedBy : "an unnamed clinician")}, deleted.",
+            patientId);
+
+        // The files go with it - the FK cascades.
         _db.SoapNotes.Remove(note);
         await _db.SaveChangesAsync();
         return NoContent();
+    }
+
+    /// <summary>
+    /// Why the signed-in account may not edit this note, or null when it may.
+    ///
+    /// Notes written before the creator id existed carry only a display name;
+    /// those fall back to matching the name, which is the best the stored data
+    /// allows and is no weaker than what was there before.
+    /// </summary>
+    private string? EditRefusal(SoapNote note)
+    {
+        if (User.IsSuperAdmin())
+            return "A Super Admin cannot edit a SOAP note. Only the doctor who wrote it can.";
+
+        if (IsAuthorOf(note)) return null;
+
+        return "Only the doctor who created this SOAP note can edit it.";
+    }
+
+    /// <summary>Whether the caller is the note's original author.</summary>
+    private bool IsAuthorOf(SoapNote note)
+    {
+        var callerId = User.Id();
+
+        if (note.CreatedByUserId is int ownerId)
+            return callerId == ownerId;
+
+        // Legacy note: no id was stored, so the signed-in username is all
+        // there is to match on.
+        var caller = User.Username();
+        return caller.Length > 0
+            && note.CreatedBy.Equals(caller, StringComparison.OrdinalIgnoreCase);
     }
 
     // ----------------------------------------------------------
@@ -640,7 +749,23 @@ public class PatientChartController : ControllerBase
         note.DiagnosesJson = diagnoses.Count == 0 ? string.Empty : JsonSerializer.Serialize(diagnoses);
     }
 
-    private static object SoapNotePayload(SoapNote s) => new
+    /// <summary>
+    /// How long after a note was written an edit still shows as one.
+    ///
+    /// Measured from the original creation, not from the last edit: a note
+    /// tidied up the same afternoon reads as part of writing it, and one
+    /// amended a fortnight later is a change to a filed record and no longer
+    /// worth flagging as the same act. This is a display rule only - nothing
+    /// here stops a note being edited later.
+    /// </summary>
+    private static readonly TimeSpan EditedMarkerWindow = TimeSpan.FromHours(24);
+
+    /// <summary>Whether the chart should show "Edited" beside this note's date.</summary>
+    internal static bool ShowsEditedMarker(SoapNote s) =>
+        s.LastEditedAt is DateTime edited
+        && edited - s.CreatedAt <= EditedMarkerWindow;
+
+    private object SoapNotePayload(SoapNote s) => new
     {
         s.Id,
         s.Mode,
@@ -653,7 +778,22 @@ public class PatientChartController : ControllerBase
         s.Plan,
         diagnoses = ParseDiagnoses(s.DiagnosesJson),
         s.CreatedBy,
+        s.CreatedByUserId,
         s.CreatedAt,
+        s.LastEditedAt,
+        s.LastEditedBy,
+
+        // Whether this note has ever been saved as an edit, and whether that
+        // edit falls inside the marker window. Worked out here so the chart,
+        // the editor and anything else reading a note all say the same thing.
+        isEdited = s.LastEditedAt is not null,
+        showEditedMarker = ShowsEditedMarker(s),
+
+        // What this caller may do with it. The server enforces both rules
+        // regardless; these only decide whether a button is drawn.
+        canEdit = EditRefusal(s) is null,
+        canDelete = User.IsSuperAdmin(),
+
         attachments = (s.Attachments ?? new List<SoapAttachment>())
             .OrderBy(a => a.UploadedAt)
             .Select(a => new
@@ -1055,15 +1195,6 @@ public class PatientChartController : ControllerBase
         "CheckedIn" or "InProgress" => "In Progress",
         "Completed" => "Awaiting Result",
         _ => "Pending"
-    };
-
-    private static string StageFor(string status) => status switch
-    {
-        "Ordered" => "Pending",
-        "Collected" => "In Progress",
-        "Resulted" => "For Reading",
-        "Released" => "Completed",
-        _ => status
     };
 
     private static string LabOrderCode(LabOrder o)

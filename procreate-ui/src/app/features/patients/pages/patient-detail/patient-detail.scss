@@ -262,6 +262,12 @@
     color: var(--text-muted);
   }
 
+  // Sits with the timestamp rather than as a badge of its own: it is a note
+  // about the date, not a status the note carries.
+  &__edited {
+    font-style: italic;
+  }
+
   &__summary {
     display: block;
     font-weight: 600;
