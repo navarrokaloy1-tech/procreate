@@ -29,6 +29,7 @@ public class AppDbContext : DbContext
     public DbSet<Appointment> Appointments => Set<Appointment>();
     public DbSet<ResultDelivery> ResultDeliveries => Set<ResultDelivery>();
     public DbSet<LoginActivity> LoginActivities => Set<LoginActivity>();
+    public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<CustomRole> CustomRoles => Set<CustomRole>();
     public DbSet<AppointmentBatch> AppointmentBatches => Set<AppointmentBatch>();
     public DbSet<AppointmentBatchTemplate> AppointmentBatchTemplates => Set<AppointmentBatchTemplate>();

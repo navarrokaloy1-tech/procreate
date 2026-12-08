@@ -806,6 +806,46 @@ public class LoginActivity
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
+/// <summary>
+/// A live "forgot my password" link.
+///
+/// The link itself is never stored. What is kept is a SHA-256 of it, so a
+/// reader of this table - a backup, a support query, a leaked dump - holds
+/// nothing they can sign in with. Redeeming hashes the token from the URL the
+/// same way and looks for the match.
+///
+/// Short-lived and single-use. Issuing a new one retires whatever was
+/// outstanding, so the most recent mail is always the one that works and an
+/// older link found in an inbox months later opens nothing.
+/// </summary>
+public class PasswordResetToken
+{
+    public int Id { get; set; }
+
+    public int UserId { get; set; }
+    public User User { get; set; } = null!;
+
+    /// <summary>SHA-256 of the token, hex. Never the token.</summary>
+    public string TokenHash { get; set; } = string.Empty;
+
+    public DateTime ExpiresAt { get; set; }
+
+    /// <summary>Set the moment it is spent, so it cannot be spent twice.</summary>
+    public DateTime? UsedAt { get; set; }
+
+    /// <summary>
+    /// Set when a later request, or the reset itself, retires this one. A
+    /// retired token is kept rather than deleted: the row is the evidence
+    /// that a reset was asked for at all.
+    /// </summary>
+    public DateTime? RetiredAt { get; set; }
+
+    /// <summary>Where the request came from, for an administrator reviewing it.</summary>
+    public string RequestedFromIp { get; set; } = string.Empty;
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
 // ============================================================
 // Appointment batches — the clinic works in session blocks
 // ============================================================
