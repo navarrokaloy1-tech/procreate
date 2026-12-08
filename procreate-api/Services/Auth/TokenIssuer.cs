@@ -20,6 +20,13 @@ public class TokenIssuer
     /// </summary>
     public const string PatientRole = "Patient";
 
+    /// <summary>
+    /// Carried only while the account is still on a temporary password. See
+    /// <see cref="TemporaryPasswordGate"/>, which turns such a session away
+    /// from everything but changing it.
+    /// </summary>
+    public const string MustChangePasswordClaim = "mustChangePassword";
+
     private readonly AppDbContext _db;
     private readonly IConfiguration _config;
 
@@ -58,7 +65,8 @@ public class TokenIssuer
             subject: user.Id,
             name: user.Username,
             role: roleKey,
-            fullName: user.FullName);
+            fullName: user.FullName,
+            mustChangePassword: user.MustChangePassword);
 
         return new
         {
@@ -97,17 +105,41 @@ public class TokenIssuer
         };
     }
 
-    private string IssueToken(int subject, string name, string role, string fullName)
+    /// <summary>
+    /// A fresh token for a session that is carrying on, rather than one just
+    /// started.
+    ///
+    /// Changing a password is the case: the token in hand says the temporary
+    /// password still stands and the gate believes it, so without this the
+    /// account would have to sign in again immediately after doing the one
+    /// thing it was being held to do. Deliberately does not stamp the login
+    /// time - they did not just log in.
+    /// </summary>
+    public string RefreshStaffToken(User user) =>
+        IssueToken(
+            subject: user.Id,
+            name: user.Username,
+            role: Roles.Normalise(user.Role),
+            fullName: user.FullName,
+            mustChangePassword: user.MustChangePassword);
+
+    private string IssueToken(int subject, string name, string role, string fullName,
+        bool mustChangePassword = false)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config["Jwt:Key"]!));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-        var claims = new[]
+        var claims = new List<Claim>
         {
-            new Claim(ClaimTypes.NameIdentifier, subject.ToString()),
-            new Claim(ClaimTypes.Name, name),
-            new Claim(ClaimTypes.Role, role),
-            new Claim("fullName", fullName)
+            new(ClaimTypes.NameIdentifier, subject.ToString()),
+            new(ClaimTypes.Name, name),
+            new(ClaimTypes.Role, role),
+            new("fullName", fullName)
         };
+
+        // Written only when it is true, so an ordinary session carries
+        // nothing extra and the gate reads a missing claim as "nothing to do".
+        if (mustChangePassword)
+            claims.Add(new Claim(MustChangePasswordClaim, "true"));
 
         var token = new JwtSecurityToken(
             issuer: _config["Jwt:Issuer"],

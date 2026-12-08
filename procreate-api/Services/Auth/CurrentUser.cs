@@ -21,6 +21,20 @@ public static class CurrentUser
     public static string Username(this ClaimsPrincipal user) =>
         user.Identity?.Name ?? string.Empty;
 
+    /// <summary>
+    /// Whether this session is still on the temporary password an
+    /// administrator issued, and so may do nothing but change it.
+    ///
+    /// Read from the token rather than the account, so the check costs
+    /// nothing on a request that was going to be allowed anyway. The claim is
+    /// written only when it is true, and a token minted before it existed
+    /// carries none - which reads as "nothing to do", the same answer those
+    /// sessions got before.
+    /// </summary>
+    public static bool MustChangePassword(this ClaimsPrincipal user) =>
+        string.Equals(user.FindFirstValue(TokenIssuer.MustChangePasswordClaim), "true",
+            StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The display name, falling back to the username.</summary>
     public static string DisplayName(this ClaimsPrincipal user)
     {

@@ -127,7 +127,13 @@ builder.Services.AddDbContext<AppDbContext>(opt =>
     else
         opt.UseSqlite("Data Source=procreate.db");
 });
-builder.Services.AddControllers()
+builder.Services.AddControllers(opt =>
+    {
+        // An account still on the temporary password it was issued may change
+        // that password and nothing else. Registered here rather than per
+        // controller so a new endpoint is covered by existing.
+        opt.Filters.Add<ProCreateApi.Services.Auth.TemporaryPasswordGate>();
+    })
     .AddJsonOptions(opt =>
     {
         opt.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;

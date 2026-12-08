@@ -111,6 +111,7 @@ public class AuthController : ControllerBase
     /// of their own account.
     /// </summary>
     [Authorize]
+    [AllowWhilePasswordTemporary]
     [HttpPost("change-password")]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest req)
     {
@@ -137,7 +138,16 @@ public class AuthController : ControllerBase
             AuditActions.Updated, "Changed their own password.");
         await _db.SaveChangesAsync();
 
-        return Ok(new { message = "Your password has been changed.", mustChangePassword = false });
+        // The token in hand still says the temporary password stands, and
+        // the gate takes it at its word. Hand back one that does not, so the
+        // session carries straight on into the console instead of being
+        // turned away from the thing it has just earned.
+        return Ok(new
+        {
+            message = "Your password has been changed.",
+            mustChangePassword = false,
+            token = _tokens.RefreshStaffToken(user)
+        });
     }
 
     /// <summary>

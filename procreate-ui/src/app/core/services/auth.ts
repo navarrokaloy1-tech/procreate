@@ -129,7 +129,20 @@ export class AuthService {
     const path = this.isPatient ? 'auth/patient-change-password' : 'auth/change-password';
     return this.http
       .post<any>(`${this.base}/${path}`, { currentPassword, newPassword, confirmPassword })
-      .pipe(tap(() => this.clearMustChangePassword()));
+      .pipe(tap(res => this.settle(res)));
+  }
+
+  /**
+   * Takes the session off its temporary password.
+   *
+   * The API hands back a fresh token, because the one in hand says the
+   * temporary password still stands and the API now refuses everything but
+   * this on such a token. Swapping it is what lets them walk on into the
+   * console instead of being bounced to sign in again.
+   */
+  private settle(res: { token?: string } | null | undefined): void {
+    if (res?.token) localStorage.setItem('token', res.token);
+    this.clearMustChangePassword();
   }
 
   /**

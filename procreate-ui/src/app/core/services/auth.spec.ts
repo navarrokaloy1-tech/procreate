@@ -139,6 +139,31 @@ describe('AuthService', () => {
     expect(JSON.parse(localStorage.getItem('user')!).mustChangePassword).toBe(false);
   });
 
+  it('takes the fresh token the change hands back', () => {
+    signIn({ mustChangePassword: true });
+    create();
+
+    auth.changePassword('TempPass123', 'MyOwnPassword1', 'MyOwnPassword1').subscribe();
+    http
+      .expectOne(`${environment.apiBase}/auth/change-password`)
+      .flush({ message: 'ok', token: 'fresh.token.value' });
+
+    // The old token says the temporary password still stands, and the API
+    // now refuses everything but this on such a token. Keeping it would
+    // leave the session unable to go anywhere it has just earned.
+    expect(auth.token).toBe('fresh.token.value');
+  });
+
+  it('keeps the token it has when the change hands back none', () => {
+    signIn({ mustChangePassword: true });
+    create();
+
+    auth.changePassword('TempPass123', 'MyOwnPassword1', 'MyOwnPassword1').subscribe();
+    http.expectOne(`${environment.apiBase}/auth/change-password`).flush({ message: 'ok' });
+
+    expect(auth.token).toBe('a.b.c');
+  });
+
   it('leaves the flag alone when the change is refused', () => {
     signIn({ mustChangePassword: true });
     create();

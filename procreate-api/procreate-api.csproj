@@ -9,6 +9,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- So the test project can reach the decisions that are not public API,
+         such as whether the temporary-password gate turns a request away. -->
+    <InternalsVisibleTo Include="procreate-api.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Letterhead images embedded into result emails. -->
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
