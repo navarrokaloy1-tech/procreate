@@ -577,17 +577,17 @@ public class PatientChartController : ControllerBase
     }
 
     /// <summary>
-    /// Removes a note. Super administrators only - a consultation note is part
-    /// of the clinical record, and taking one out of a chart is an
+    /// Removes a note. The clinic administrator only - a consultation note is
+    /// part of the clinical record, and taking one out of a chart is an
     /// administrative act, not a clinical one. The note's author cannot do it
     /// either; they edit, and somebody accountable deletes.
     /// </summary>
     [HttpDelete("soap-notes/{noteId:int}")]
     public async Task<IActionResult> DeleteSoapNote(int patientId, int noteId)
     {
-        if (!User.IsSuperAdmin())
+        if (!User.IsAdministrator())
             return StatusCode(StatusCodes.Status403Forbidden,
-                new { message = "Only a Super Admin can delete a SOAP note." });
+                new { message = "Only a Clinic Administrator can delete a SOAP note." });
 
         var note = await _db.SoapNotes
             .FirstOrDefaultAsync(s => s.Id == noteId && s.PatientId == patientId);
@@ -614,8 +614,8 @@ public class PatientChartController : ControllerBase
     /// </summary>
     private string? EditRefusal(SoapNote note)
     {
-        if (User.IsSuperAdmin())
-            return "A Super Admin cannot edit a SOAP note. Only the doctor who wrote it can.";
+        if (User.IsAdministrator())
+            return "A Clinic Administrator cannot edit a SOAP note. Only the doctor who wrote it can.";
 
         if (IsAuthorOf(note)) return null;
 
@@ -792,7 +792,7 @@ public class PatientChartController : ControllerBase
         // What this caller may do with it. The server enforces both rules
         // regardless; these only decide whether a button is drawn.
         canEdit = EditRefusal(s) is null,
-        canDelete = User.IsSuperAdmin(),
+        canDelete = User.IsAdministrator(),
 
         attachments = (s.Attachments ?? new List<SoapAttachment>())
             .OrderBy(a => a.UploadedAt)

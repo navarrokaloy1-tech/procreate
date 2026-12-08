@@ -28,8 +28,6 @@ public class PatientPersonalInfoTests : IDisposable
         Assert.False(await EndpointPolicy.Allows(update,
             TestClinic.Account(41, "dr.reyes", Roles.Doctor)));
         Assert.False(await EndpointPolicy.Allows(update,
-            TestClinic.Account(1, "root", Roles.SuperAdmin)));
-        Assert.False(await EndpointPolicy.Allows(update,
             TestClinic.Account(2, "clinic.admin", Roles.Admin)));
         Assert.False(await EndpointPolicy.Allows(update,
             TestClinic.Account(4, "tech", Roles.Staff)));
@@ -46,7 +44,7 @@ public class PatientPersonalInfoTests : IDisposable
         Assert.True(await EndpointPolicy.Allows(read,
             TestClinic.Account(41, "dr.reyes", Roles.Doctor)));
         Assert.True(await EndpointPolicy.Allows(read,
-            TestClinic.Account(1, "root", Roles.SuperAdmin)));
+            TestClinic.Account(2, "clinic.admin", Roles.Admin)));
     }
 
     [Fact]

@@ -131,8 +131,13 @@ public class UsersController : ControllerBase
             return BadRequest(new { message = "The selected custom role no longer exists." });
 
         // Demoting or deactivating the only administrator would lock everyone
-        // out of user management, with no way back in through the UI.
-        if (user.Role == "Admin" && (request.Role != "Admin" || !request.IsActive)
+        // out of user management, with no way back in through the UI. Read
+        // through Normalise, so an account still stored under the retired
+        // super administrator key counts as the administrator it is.
+        var isAdmin = Roles.Normalise(user.Role) == Roles.Admin;
+        var staysAdmin = Roles.Normalise(request.Role) == Roles.Admin;
+
+        if (isAdmin && (!staysAdmin || !request.IsActive)
             && await IsLastActiveAdmin(id))
         {
             return BadRequest(new { message = "This is the only active administrator. Promote another account first." });
@@ -186,8 +191,15 @@ public class UsersController : ControllerBase
     // Helpers
     // ----------------------------------------------------------
 
+    /// <summary>
+    /// Whether this account is the last administrator standing. Both keys
+    /// count: the merge left the old super administrator rows in place, and
+    /// one of those is still somebody who can get into user management.
+    /// </summary>
     private async Task<bool> IsLastActiveAdmin(int id) =>
-        !await _db.Users.AnyAsync(u => u.Role == "Admin" && u.IsActive && u.Id != id);
+        !await _db.Users.AnyAsync(u =>
+            (u.Role == Roles.Admin || u.Role == Roles.RetiredSuperAdmin)
+            && u.IsActive && u.Id != id);
 
     /// <summary>The signed-in account, from the bearer token when one was sent.</summary>
     private int? ActingUserId() =>

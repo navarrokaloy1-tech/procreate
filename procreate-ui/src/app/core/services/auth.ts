@@ -6,7 +6,6 @@ import { environment } from '../../../environments/environment';
 
 /** The built-in staff roles, matching the API's Roles class exactly. */
 export const ROLES = {
-  superAdmin: 'SuperAdmin',
   admin: 'Admin',
   doctor: 'Doctor',
   secretary: 'Secretary',
@@ -164,8 +163,8 @@ export class AuthService {
    * not edit one. The API enforces both; these only decide which buttons are
    * drawn, so a screen never offers an action that would be refused.
    */
-  get isSuperAdmin(): boolean {
-    return this.is(ROLES.superAdmin);
+  get isAdministrator(): boolean {
+    return this.is(ROLES.admin);
   }
 
   /** The only role that may edit a patient's personal information. */

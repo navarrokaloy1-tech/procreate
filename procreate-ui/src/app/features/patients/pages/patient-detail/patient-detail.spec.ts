@@ -53,7 +53,7 @@ function auth(role: string): AuthService {
     userId: 7,
     is: (r: string) => r === role,
     isSecretary: role === ROLES.secretary,
-    isSuperAdmin: role === ROLES.superAdmin,
+    isAdministrator: role === ROLES.admin,
     isDoctor: role === ROLES.doctor,
   } as unknown as AuthService;
 }
@@ -117,7 +117,7 @@ describe('PatientDetail', () => {
   });
 
   it('offers it to nobody else, and refuses it if asked anyway', () => {
-    for (const role of [ROLES.doctor, ROLES.superAdmin, ROLES.admin, ROLES.staff, ROLES.cashier]) {
+    for (const role of [ROLES.doctor, ROLES.admin, ROLES.staff, ROLES.cashier]) {
       const { component } = chartFor(role);
 
       expect(component.canEditPersonalInfo).toBe(false);
@@ -148,7 +148,7 @@ describe('PatientDetail', () => {
   });
 
   it('still opens a note nobody may edit, to read it', () => {
-    const { component, router } = chartFor(ROLES.superAdmin);
+    const { component, router } = chartFor(ROLES.admin);
 
     component.viewSoapNote(note({ canEdit: false }));
 
@@ -161,7 +161,7 @@ describe('PatientDetail', () => {
     expect(refused.confirm.asked).toBe(0);
     expect(refused.api.deleted).toEqual([]);
 
-    const allowed = chartFor(ROLES.superAdmin);
+    const allowed = chartFor(ROLES.admin);
     await allowed.component.deleteSoapNote(note({ canDelete: true }));
     expect(allowed.confirm.asked).toBe(1);
     expect(allowed.api.deleted).toEqual(['patients/42/soap-notes/1']);

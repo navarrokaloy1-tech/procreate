@@ -303,10 +303,10 @@
               <span class="soap-row__meta" *ngIf="note.createdBy">Recorded by {{ note.createdBy }}</span>
             </span>
             <span class="table-actions">
-              <!-- Only the doctor who wrote the note can edit it; only a
-                   Super Admin can delete one. Both rules are enforced by the
-                   API - these just keep a button from being offered that
-                   would only be refused. -->
+              <!-- Only the doctor who wrote the note can edit it; only the
+                   Clinic Administrator can delete one. Both rules are
+                   enforced by the API - these just keep a button from being
+                   offered that would only be refused. -->
               <button
                 *ngIf="note.canEdit"
                 type="button"

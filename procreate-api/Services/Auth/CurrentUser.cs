@@ -28,13 +28,17 @@ public static class CurrentUser
         return string.IsNullOrWhiteSpace(full) ? user.Username() : full;
     }
 
-    /// <summary>The stored role key — see <see cref="Roles"/>.</summary>
+    /// <summary>
+    /// The stored role key — see <see cref="Roles"/>. Normalised, so a token
+    /// minted before the super administrator was folded into the clinic
+    /// administrator still answers as the administrator it was.
+    /// </summary>
     public static string Role(this ClaimsPrincipal user) =>
-        user.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
+        Roles.Normalise(user.FindFirstValue(ClaimTypes.Role));
 
     public static bool Is(this ClaimsPrincipal user, string role) =>
         string.Equals(user.Role(), role, StringComparison.Ordinal);
 
-    public static bool IsSuperAdmin(this ClaimsPrincipal user) => user.Is(Roles.SuperAdmin);
+    public static bool IsAdministrator(this ClaimsPrincipal user) => user.Is(Roles.Admin);
     public static bool IsSecretary(this ClaimsPrincipal user) => user.Is(Roles.Secretary);
 }

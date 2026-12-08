@@ -63,12 +63,14 @@ public class SoapNotePermissionTests : IDisposable
     }
 
     [Fact]
-    public async Task A_super_admin_may_not_edit_it()
+    public async Task The_clinic_administrator_may_not_edit_it()
     {
         var patient = _clinic.AddPatient("Juan", "Dela Cruz");
         var note = _clinic.AddSoapNote(patient.Id, authorId: 41, authorName: "dr.reyes");
 
-        var result = await Chart(1, "root", Roles.SuperAdmin)
+        // Deleting a note is an administrative act; rewriting its clinical
+        // content is not, and stays the author's alone.
+        var result = await Chart(2, "clinic.admin", Roles.Admin)
             .UpdateSoapNote(patient.Id, note.Id, Edit("Fever"));
 
         Assert.Equal(403, Payload.StatusOf(result));
@@ -98,7 +100,7 @@ public class SoapNotePermissionTests : IDisposable
     // --- Who may delete -------------------------------------------------
 
     [Fact]
-    public async Task Only_a_super_admin_may_delete_a_note()
+    public async Task Only_the_clinic_administrator_may_delete_a_note()
     {
         var patient = _clinic.AddPatient("Juan", "Dela Cruz");
         var note = _clinic.AddSoapNote(patient.Id, authorId: 41, authorName: "dr.reyes");
@@ -107,19 +109,34 @@ public class SoapNotePermissionTests : IDisposable
             .DeleteSoapNote(patient.Id, note.Id);
         Assert.Equal(403, Payload.StatusOf(byAuthor));
 
-        var byAdmin = await Chart(2, "clinic.admin", Roles.Admin)
-            .DeleteSoapNote(patient.Id, note.Id);
-        Assert.Equal(403, Payload.StatusOf(byAdmin));
-
         var bySecretary = await Chart(3, "front.desk", Roles.Secretary)
             .DeleteSoapNote(patient.Id, note.Id);
         Assert.Equal(403, Payload.StatusOf(bySecretary));
 
+        var byStaff = await Chart(4, "medtech", Roles.Staff)
+            .DeleteSoapNote(patient.Id, note.Id);
+        Assert.Equal(403, Payload.StatusOf(byStaff));
+
         Assert.True(_clinic.Db.SoapNotes.Any(s => s.Id == note.Id));
 
-        var bySuperAdmin = await Chart(1, "root", Roles.SuperAdmin)
+        var byAdmin = await Chart(2, "clinic.admin", Roles.Admin)
             .DeleteSoapNote(patient.Id, note.Id);
-        Assert.Equal(204, Payload.StatusOf(bySuperAdmin));
+        Assert.Equal(204, Payload.StatusOf(byAdmin));
+        Assert.False(_clinic.Db.SoapNotes.Any(s => s.Id == note.Id));
+    }
+
+    [Fact]
+    public async Task An_account_left_on_the_retired_super_admin_role_still_deletes()
+    {
+        // The merge did not rewrite anybody's row, so a stored "SuperAdmin"
+        // has to keep working as the administrator it was folded into.
+        var patient = _clinic.AddPatient("Juan", "Dela Cruz");
+        var note = _clinic.AddSoapNote(patient.Id, authorId: 41, authorName: "dr.reyes");
+
+        var result = await Chart(1, "root", Roles.RetiredSuperAdmin)
+            .DeleteSoapNote(patient.Id, note.Id);
+
+        Assert.Equal(204, Payload.StatusOf(result));
         Assert.False(_clinic.Db.SoapNotes.Any(s => s.Id == note.Id));
     }
 
@@ -129,13 +146,13 @@ public class SoapNotePermissionTests : IDisposable
         var patient = _clinic.AddPatient("Juan", "Dela Cruz");
         var note = _clinic.AddSoapNote(patient.Id, authorId: 41, authorName: "dr.reyes");
 
-        await Chart(1, "root", Roles.SuperAdmin).DeleteSoapNote(patient.Id, note.Id);
+        await Chart(2, "clinic.admin", Roles.Admin).DeleteSoapNote(patient.Id, note.Id);
 
         var entry = _clinic.Db.AuditLogs.Single(a =>
             a.EntityType == AuditEntities.SoapNote && a.EntityId == note.Id);
 
         Assert.Equal(AuditActions.Deleted, entry.Action);
-        Assert.Equal(Roles.SuperAdmin, entry.PerformedByRole);
+        Assert.Equal(Roles.Admin, entry.PerformedByRole);
         Assert.Contains("dr.reyes", entry.Details);
     }
 
@@ -246,10 +263,10 @@ public class SoapNotePermissionTests : IDisposable
         Assert.False(Payload.Value<bool>(other, "canEdit"));
         Assert.False(Payload.Value<bool>(other, "canDelete"));
 
-        var superAdmin = Notes(await Chart(1, "root", Roles.SuperAdmin)
+        var administrator = Notes(await Chart(2, "clinic.admin", Roles.Admin)
             .GetSoapNotes(patient.Id)).Single();
-        Assert.False(Payload.Value<bool>(superAdmin, "canEdit"));
-        Assert.True(Payload.Value<bool>(superAdmin, "canDelete"));
+        Assert.False(Payload.Value<bool>(administrator, "canEdit"));
+        Assert.True(Payload.Value<bool>(administrator, "canDelete"));
     }
 
     private static List<object> Notes(IActionResult result)

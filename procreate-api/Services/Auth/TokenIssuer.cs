@@ -48,16 +48,22 @@ public class TokenIssuer
             labCategories = role?.LabCategoryList();
         }
 
+        // Normalised on the way out, so an account still stored under the
+        // retired super administrator key signs in as the clinic
+        // administrator it was folded into rather than as a role no
+        // [Authorize] attribute names any more.
+        var roleKey = Roles.Normalise(user.Role);
+
         var token = IssueToken(
             subject: user.Id,
             name: user.Username,
-            role: user.Role,
+            role: roleKey,
             fullName: user.FullName);
 
         return new
         {
             token,
-            user = new { user.Id, user.Username, user.FullName, user.Role, user.Email, user.MustChangePassword, features, labCategories }
+            user = new { user.Id, user.Username, user.FullName, Role = roleKey, user.Email, user.MustChangePassword, features, labCategories }
         };
     }
 

@@ -22,7 +22,7 @@ function auth(role: string): AuthService {
     userId: 7,
     is: (r: string) => r === role,
     isSecretary: role === ROLES.secretary,
-    isSuperAdmin: role === ROLES.superAdmin,
+    isAdministrator: role === ROLES.admin,
     isDoctor: role === ROLES.doctor,
   } as unknown as AuthService;
 }
@@ -55,7 +55,7 @@ describe('PatientListComponent', () => {
   });
 
   it('refuses everybody else, button or no button', () => {
-    for (const role of [ROLES.doctor, ROLES.superAdmin, ROLES.admin, ROLES.staff, ROLES.cashier]) {
+    for (const role of [ROLES.doctor, ROLES.admin, ROLES.staff, ROLES.cashier]) {
       const { component } = list(role);
 
       expect(component.canEditPersonalInfo).toBe(false);

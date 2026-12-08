@@ -10,8 +10,9 @@ import { ToastService } from '../../../../core/services/toast';
 
 /**
  * The note editor opens as a reader when the note is not this clinician's
- * to change. It still shows the note - a doctor and a super administrator
- * both have every reason to read one - it simply has nothing to save.
+ * to change. It still shows the note - another doctor and the clinic
+ * administrator both have every reason to read one - it simply has nothing
+ * to save.
  */
 
 const template = readFileSync(

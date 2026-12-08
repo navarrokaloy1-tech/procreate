@@ -12,10 +12,12 @@ namespace ProCreateApi.Models;
 /// </summary>
 public static class Roles
 {
-    /// <summary>Above the clinic administrator: the only role that may delete clinical notes.</summary>
-    public const string SuperAdmin = "SuperAdmin";
-
+    /// <summary>
+    /// The clinic administrator, and the clinic's highest authority: the only
+    /// role that may delete a clinical note.
+    /// </summary>
     public const string Admin = "Admin";
+
     public const string Doctor = "Doctor";
 
     /// <summary>The front desk. The only role that may edit a patient's personal information.</summary>
@@ -25,10 +27,19 @@ public static class Roles
     public const string Cashier = "Cashier";
 
     /// <summary>
-    /// Administrative access. A super administrator can do everything a clinic
-    /// administrator can, so every existing Admin-only endpoint takes both.
+    /// Retired. A separate super administrator sat above the clinic
+    /// administrator for a while, differing from it in one power alone, which
+    /// is no distinction worth making somebody choose between. Kept as a
+    /// constant so an account stored under the old key still signs in as the
+    /// administrator it was meant to be — see <see cref="Normalise"/>.
     /// </summary>
-    public const string Administrative = SuperAdmin + "," + Admin;
+    public const string RetiredSuperAdmin = "SuperAdmin";
+
+    /// <summary>
+    /// Administrative access. One role now, but the name is what the
+    /// <c>[Authorize]</c> attributes read, and it says what is meant.
+    /// </summary>
+    public const string Administrative = Admin;
 
     /// <summary>
     /// Roles the console understands, in the order the account screen lists
@@ -37,7 +48,6 @@ public static class Roles
     public static readonly IReadOnlyDictionary<string, string> Labels =
         new Dictionary<string, string>
         {
-            [SuperAdmin] = "Super Admin",
             [Admin] = "Clinic Administrator",
             [Doctor] = "Doctor",
             [Secretary] = "Secretary",
@@ -45,8 +55,19 @@ public static class Roles
             [Cashier] = "Cashier"
         };
 
-    public static bool IsKnown(string? role) => role is not null && Labels.ContainsKey(role);
+    /// <summary>
+    /// The role a stored key means today. Only the retired super
+    /// administrator moves, onto the clinic administrator it was folded into;
+    /// everything else is itself. Applied where a stored role becomes a
+    /// decision, so no account is stranded by the merge.
+    /// </summary>
+    public static string Normalise(string? role) =>
+        string.Equals(role, RetiredSuperAdmin, StringComparison.OrdinalIgnoreCase)
+            ? Admin
+            : role ?? string.Empty;
+
+    public static bool IsKnown(string? role) => Labels.ContainsKey(Normalise(role));
 
     public static string Label(string role) =>
-        Labels.TryGetValue(role, out var label) ? label : role;
+        Labels.TryGetValue(Normalise(role), out var label) ? label : role;
 }
