@@ -35,9 +35,11 @@ services:
       - key: Email__Password
         sync: false
 
-  # ---- Angular UI (Node web service, so a UAT Basic Auth gate can sit in front) ----
-  # A static site cannot password-protect itself, so the built app is served by
-  # a tiny Node server (server.js) that optionally enforces HTTP Basic Auth.
+  # ---- Angular UI (Node web service) ----
+  # The built app is served by a tiny Node server (server.js), which falls
+  # unknown paths through to index.html so a deep link into the router does not
+  # 404. It also carried the browser password prompt that stood in front of the
+  # site during UAT; that is gone.
   - type: web
     # The service name sets the public URL — "procreate" → procreate.onrender.com.
     # (rootDir stays procreate-ui; that's the repo folder, unrelated to the name.)
@@ -55,9 +57,3 @@ services:
       # browser can't resolve — it needs the public onrender.com URL.
       - key: API_BASE
         value: https://procreate-api.onrender.com
-      # UAT gate: set BOTH to turn on the browser password prompt; delete both
-      # after UAT to serve the site with no gate (no redeploy type change).
-      - key: UAT_USER
-        sync: false
-      - key: UAT_PASSWORD
-        sync: false

@@ -1,18 +1,16 @@
-// Serves the built Angular app, behind an optional HTTP Basic Auth gate for UAT.
+// Serves the built Angular app, with unknown paths falling through to
+// index.html so the router owns the URL.
 //
-// The gate is ON only when both UAT_USER and UAT_PASSWORD are set. To remove it
-// after UAT, delete those two env vars in Render — the site then serves with no
-// prompt, no code change needed. Zero dependencies: Node built-ins only.
+// A browser password prompt sat in front of this through UAT. UAT is over and
+// the prompt is gone; the application's own sign-in is what guards the site
+// now, and the API refuses an unauthenticated call whatever the browser did.
+// Zero dependencies: Node built-ins only.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
 const PORT = process.env.PORT || 10000;
 const ROOT = path.join(__dirname, 'dist', 'procreate-ui', 'browser');
-
-const USER = process.env.UAT_USER;
-const PASS = process.env.UAT_PASSWORD;
-const AUTH_ON = Boolean(USER && PASS);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -35,17 +33,6 @@ const MIME = {
   '.webmanifest': 'application/manifest+json',
 };
 
-function authorized(req) {
-  if (!AUTH_ON) return true;
-  const header = req.headers.authorization || '';
-  if (!header.startsWith('Basic ')) return false;
-  const decoded = Buffer.from(header.slice(6), 'base64').toString('utf8');
-  const sep = decoded.indexOf(':');
-  const u = decoded.slice(0, sep);
-  const p = decoded.slice(sep + 1);
-  return u === USER && p === PASS;
-}
-
 function sendFile(res, filePath, status = 200) {
   fs.readFile(filePath, (err, data) => {
     if (err) {
@@ -62,12 +49,6 @@ function sendFile(res, filePath, status = 200) {
 const indexHtml = path.join(ROOT, 'index.html');
 
 const server = http.createServer((req, res) => {
-  if (!authorized(req)) {
-    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Pro-Create UAT"' });
-    res.end('Authentication required.');
-    return;
-  }
-
   const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
   let filePath = path.normalize(path.join(ROOT, urlPath));
 
@@ -93,5 +74,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`Pro-Create UI on :${PORT} — UAT gate ${AUTH_ON ? 'ON' : 'OFF'}`);
+  console.log(`Pro-Create UI on :${PORT}`);
 });
