@@ -130,13 +130,14 @@ public class PatientChartController : ControllerBase
             .OrderByDescending(o => o.Id)
             .ToListAsync();
 
-        var soapNotes = (await _db.SoapNotes
+        var soapRows = await _db.SoapNotes
             .Include(s => s.Attachments)
             .Where(s => s.PatientId == patientId)
             .OrderByDescending(s => s.NoteDate).ThenByDescending(s => s.Id)
-            .ToListAsync())
-            .Select(SoapNotePayload)
-            .ToList();
+            .ToListAsync();
+
+        await LoadAuthorNames(soapRows);
+        var soapNotes = soapRows.Select(SoapNotePayload).ToList();
 
         // Two kinds of record make up a patient's diagnostic history: orders,
         // which are work the laboratory has taken in, and bookings, which are
@@ -490,13 +491,14 @@ public class PatientChartController : ControllerBase
     {
         if (!await PatientExists(patientId)) return NotFound(new { message = "Patient not found." });
 
-        var notes = (await _db.SoapNotes
+        var rows = await _db.SoapNotes
             .Include(s => s.Attachments)
             .Where(s => s.PatientId == patientId)
             .OrderByDescending(s => s.NoteDate).ThenByDescending(s => s.Id)
-            .ToListAsync())
-            .Select(SoapNotePayload)
-            .ToList();
+            .ToListAsync();
+
+        await LoadAuthorNames(rows);
+        var notes = rows.Select(SoapNotePayload).ToList();
 
         return Ok(new { total = notes.Count, data = notes });
     }
@@ -511,7 +513,7 @@ public class PatientChartController : ControllerBase
 
         // The author comes off the token. A creator id in the body would be a
         // client telling the server whose note this is.
-        note.CreatedBy = User.Username();
+        note.CreatedBy = User.DisplayName();
         note.CreatedByUserId = User.Id();
         note.CreatedAt = DateTime.UtcNow;
         note.UpdatedAt = note.CreatedAt;
@@ -527,6 +529,7 @@ public class PatientChartController : ControllerBase
             $"SOAP note for {note.NoteDate:yyyy-MM-dd} created.", patientId);
         await _db.SaveChangesAsync();
 
+        await LoadAuthorNames(new[] { note });
         return Ok(SoapNotePayload(note));
     }
 
@@ -566,13 +569,15 @@ public class PatientChartController : ControllerBase
         var now = DateTime.UtcNow;
         note.UpdatedAt = now;
         note.LastEditedAt = now;
-        note.LastEditedBy = User.Username();
+        note.LastEditedBy = User.DisplayName();
         note.LastEditedByUserId = User.Id();
 
         _audit.Record(User, AuditEntities.SoapNote, note.Id, AuditActions.Updated,
             $"SOAP note for {note.NoteDate:yyyy-MM-dd} edited by its author.", patientId);
 
         await _db.SaveChangesAsync();
+
+        await LoadAuthorNames(new[] { note });
         return Ok(SoapNotePayload(note));
     }
 
@@ -765,6 +770,80 @@ public class PatientChartController : ControllerBase
         s.LastEditedAt is DateTime edited
         && edited - s.CreatedAt <= EditedMarkerWindow;
 
+    /// <summary>
+    /// The people a request's notes are attributed to: by account id, and by
+    /// login for the older rows that stored one. Filled once per request
+    /// rather than once per note, so a chart costs one query however many
+    /// notes hang off it.
+    /// </summary>
+    private Dictionary<int, string> _authorNames = new();
+    private Dictionary<string, string> _authorNamesByLogin =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Looks up who wrote a set of notes.
+    ///
+    /// A chart says who recorded each note, and that is a person: "Dr. Maria
+    /// Lopez" wrote it, "doctor" is only how she signs in. The name is read
+    /// off the account rather than taken from the row, so notes filed before
+    /// this - which stored the login - read properly too, and a name
+    /// corrected on the account reaches everything already written.
+    /// </summary>
+    private async Task LoadAuthorNames(IEnumerable<SoapNote> notes)
+    {
+        var rows = notes as IReadOnlyCollection<SoapNote> ?? notes.ToList();
+
+        var ids = rows
+            .SelectMany(n => new[] { n.CreatedByUserId, n.LastEditedByUserId })
+            .OfType<int>()
+            .Distinct()
+            .ToList();
+
+        var logins = rows
+            .Where(n => n.CreatedByUserId is null).Select(n => n.CreatedBy)
+            .Concat(rows.Where(n => n.LastEditedByUserId is null).Select(n => n.LastEditedBy))
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        _authorNames = new Dictionary<int, string>();
+        _authorNamesByLogin = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (ids.Count == 0 && logins.Count == 0) return;
+
+        var accounts = await _db.Users
+            .Where(u => ids.Contains(u.Id) || logins.Contains(u.Username))
+            .Select(u => new { u.Id, u.Username, u.FullName })
+            .ToListAsync();
+
+        foreach (var account in accounts)
+        {
+            var name = string.IsNullOrWhiteSpace(account.FullName)
+                ? account.Username
+                : account.FullName;
+
+            _authorNames[account.Id] = name;
+            _authorNamesByLogin[account.Username] = name;
+        }
+    }
+
+    /// <summary>
+    /// What to show against a note. The account's name where the account is
+    /// still there, otherwise whatever the row recorded at the time - a note
+    /// written by somebody since removed keeps the name it was filed under
+    /// rather than losing its author altogether.
+    /// </summary>
+    private string AuthorName(int? userId, string stored)
+    {
+        if (userId is int id && _authorNames.TryGetValue(id, out var byId))
+            return byId;
+
+        if (!string.IsNullOrWhiteSpace(stored)
+            && _authorNamesByLogin.TryGetValue(stored, out var byLogin))
+            return byLogin;
+
+        return stored;
+    }
+
     private object SoapNotePayload(SoapNote s) => new
     {
         s.Id,
@@ -777,11 +856,13 @@ public class PatientChartController : ControllerBase
         s.Assessment,
         s.Plan,
         diagnoses = ParseDiagnoses(s.DiagnosesJson),
-        s.CreatedBy,
+
+        // Who wrote it, as a person rather than as a login.
+        CreatedBy = AuthorName(s.CreatedByUserId, s.CreatedBy),
         s.CreatedByUserId,
         s.CreatedAt,
         s.LastEditedAt,
-        s.LastEditedBy,
+        LastEditedBy = AuthorName(s.LastEditedByUserId, s.LastEditedBy),
 
         // Whether this note has ever been saved as an edit, and whether that
         // edit falls inside the marker window. Worked out here so the chart,

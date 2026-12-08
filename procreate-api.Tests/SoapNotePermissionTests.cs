@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ProCreateApi.Controllers;
@@ -267,6 +268,68 @@ public class SoapNotePermissionTests : IDisposable
             .GetSoapNotes(patient.Id)).Single();
         Assert.False(Payload.Value<bool>(administrator, "canEdit"));
         Assert.True(Payload.Value<bool>(administrator, "canDelete"));
+    }
+
+    // --- Who the chart says wrote it -------------------------------------
+
+    [Fact]
+    public async Task The_chart_names_the_person_who_wrote_the_note_not_their_login()
+    {
+        var patient = _clinic.AddPatient("Juan", "Dela Cruz");
+
+        // The schema seeds a doctor account, so take that one where it is there.
+        var author = _clinic.Db.Users.FirstOrDefault(u => u.Username == "doctor")
+            ?? _clinic.AddUser("doctor", Roles.Doctor);
+        author.FullName = "Dr. Maria Lopez";
+        _clinic.Db.SaveChanges();
+
+        // Filed under the login, which is what every row written before this
+        // holds. The chart should still say who that is.
+        _clinic.AddSoapNote(patient.Id, author.Id, "doctor");
+
+        var note = Notes(await Chart(author.Id, "doctor", Roles.Doctor)
+            .GetSoapNotes(patient.Id)).Single();
+
+        Assert.Equal("Dr. Maria Lopez", Payload.Value<string>(note, "CreatedBy"));
+    }
+
+    [Fact]
+    public async Task A_note_whose_author_is_gone_keeps_the_name_it_was_filed_under()
+    {
+        var patient = _clinic.AddPatient("Juan", "Dela Cruz");
+
+        // No account by this id or name: the clinician has left and their
+        // account went with them. The note is still theirs.
+        _clinic.AddSoapNote(patient.Id, authorId: 41, authorName: "dr.reyes");
+
+        var note = Notes(await Chart(41, "dr.reyes", Roles.Doctor)
+            .GetSoapNotes(patient.Id)).Single();
+
+        Assert.Equal("dr.reyes", Payload.Value<string>(note, "CreatedBy"));
+    }
+
+    [Fact]
+    public async Task A_new_note_is_filed_under_its_author_s_name()
+    {
+        var patient = _clinic.AddPatient("Juan", "Dela Cruz");
+
+        var chart = TestClinic.As(
+            new PatientChartController(
+                _clinic.Db, new ClinicSettings(),
+                new ResultSheetPdf(new FakeEnvironment()), _clinic.Audit()),
+            new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, "41"),
+                new Claim(ClaimTypes.Name, "doctor"),
+                new Claim(ClaimTypes.Role, Roles.Doctor),
+                new Claim("fullName", "Dr. Maria Lopez")
+            }, "TestAuth")));
+
+        await chart.CreateSoapNote(patient.Id, Edit("Headache"));
+
+        var saved = _clinic.Db.SoapNotes.AsNoTracking().Single();
+        Assert.Equal("Dr. Maria Lopez", saved.CreatedBy);
+        Assert.Equal(41, saved.CreatedByUserId);
     }
 
     private static List<object> Notes(IActionResult result)
