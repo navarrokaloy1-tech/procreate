@@ -197,11 +197,17 @@ export class PatientDetailComponent implements OnInit {
   conditionDraft: Condition[] = [];
 
   /**
-   * Allergies and Current Medications are hidden for now at the client's
-   * request. Flip this back to true to bring both cards back — the editors and
-   * their API remain in place.
+   * Patient Allergies is hidden for now at the client's request. Flip this
+   * back to true to bring the card back — its editor and API remain in place.
    */
-  readonly showAllergiesAndMeds = false;
+  readonly showAllergies = false;
+
+  /**
+   * Current Medications was hidden alongside it and has been asked for again.
+   * Kept as its own flag rather than one covering both, so either card can be
+   * shown without dragging the other back with it.
+   */
+  readonly showMedications = true;
 
 
   vitalsDraft = {

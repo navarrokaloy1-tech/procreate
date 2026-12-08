@@ -212,4 +212,20 @@ describe('PatientDetail', () => {
     expect(soapNotes).toBeGreaterThan(otherResults);
     expect(pastHistory).toBeGreaterThan(otherResults);
   });
+
+  // ----------------------------------------------------------
+  // Which cards the chart draws at all
+  // ----------------------------------------------------------
+
+  it('shows Current Medications, and still keeps Patient Allergies hidden', () => {
+    const { component } = chartFor(ROLES.doctor);
+
+    expect(component.showMedications).toBe(true);
+    expect(component.showAllergies).toBe(false);
+
+    // Two flags rather than one, so neither card can bring the other back
+    // by accident.
+    expect(chartTemplate).toContain('*ngIf="showMedications"');
+    expect(chartTemplate).toContain('*ngIf="showAllergies"');
+  });
 });

@@ -349,7 +349,7 @@
     <!-- Allergies next: they change what is safe to prescribe. Hidden for now. -->
     <div
       class="info-card"
-      *ngIf="showAllergiesAndMeds"
+      *ngIf="showAllergies"
       [class.info-card--critical]="chart.allergies.length > 0"
     >
       <div class="info-card__head">
@@ -379,7 +379,8 @@
       </div>
     </div>
 
-    <div class="info-card" *ngIf="showAllergiesAndMeds">
+    <!-- What the patient is already taking, which the plan has to work around. -->
+    <div class="info-card" *ngIf="showMedications">
       <div class="info-card__head">
         <h3 class="info-card__title">
           <app-icon name="link" [size]="17"></app-icon>
