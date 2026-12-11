@@ -45,6 +45,7 @@ public class BillingController : ControllerBase
     {
         var bill = await _db.Bills.Include(b => b.Visit).ThenInclude(v => v.Patient)
             .Include(b => b.Visit).ThenInclude(v => v.LabOrders).ThenInclude(o => o.LabTest)
+            .Include(b => b.Items)
             .FirstOrDefaultAsync(b => b.Id == id);
         return bill is null ? NotFound() : Ok(bill);
     }
@@ -54,6 +55,10 @@ public class BillingController : ControllerBase
     {
         var visit = await _db.Visits.Include(v => v.LabOrders).ThenInclude(o => o.LabTest).FirstOrDefaultAsync(v => v.Id == req.VisitId);
         if (visit is null) return NotFound("Visit not found");
+
+        // What each test had been paid before this payment, so the receipt can
+        // say what this one bought rather than what the visit has bought.
+        var paidBefore = PaymentAllocator.Snapshot(visit.LabOrders);
 
         var count = await _db.Bills.CountAsync();
 
@@ -93,6 +98,12 @@ public class BillingController : ControllerBase
         // payment stands against the whole visit. The last instalment of three
         // settles the visit, and used to be filed as "Partial" all the same.
         bill.Status = visit.PaymentStatus;
+
+        // Spread what the visit now holds over its tests, then record which
+        // ones this payment reached. Without this a bill is a lump sum against
+        // a visit and no test on it can say whether it has been paid for.
+        PaymentAllocator.Reallocate(visit, visit.LabOrders);
+        bill.Items = PaymentAllocator.LinesFor(visit.LabOrders, paidBefore);
 
         _db.Bills.Add(bill);
         await _db.SaveChangesAsync();

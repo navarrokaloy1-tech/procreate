@@ -91,6 +91,16 @@ public class Visit
     public string Status { get; set; } = "Pending";
     public decimal TotalAmount { get; set; }
     public decimal AmountPaid { get; set; }
+
+    /// <summary>
+    /// Money collected on this visit that no live test is carrying - paid in
+    /// advance of the tests being ordered, or left over when a test that had
+    /// been paid for was cancelled. It is spent on the next test ordered
+    /// before any new money is asked for, so a cancellation does not quietly
+    /// become a second charge.
+    /// </summary>
+    public decimal UnallocatedCredit { get; set; }
+
     public string PaymentStatus { get; set; } = "Unpaid";
     public string PaymentMethod { get; set; } = string.Empty;
     public List<LabOrder> LabOrders { get; set; } = new();
@@ -218,6 +228,18 @@ public class LabOrder
     /// </summary>
     public decimal ChargedAmount { get; set; }
 
+    /// <summary>
+    /// What has actually been collected against this one test.
+    ///
+    /// A visit total only ever answered "has this visit been settled?". It
+    /// could not say whether the CBC in front of you had been paid for while
+    /// the ultrasound on the same visit had not, so a part-payment either held
+    /// back every result or released them all. This is the figure that lets a
+    /// test be released on its own, and it is kept in step with
+    /// <see cref="Visit.AmountPaid"/> by the allocator - never written by hand.
+    /// </summary>
+    public decimal AmountPaid { get; set; }
+
     public string SpecimenBarcode { get; set; } = string.Empty;
     public DateTime? CollectedAt { get; set; }
     public DateTime? ProcessedAt { get; set; }
@@ -288,7 +310,41 @@ public class Bill
     public int? TakenByUserId { get; set; }
     public string TakenBy { get; set; } = string.Empty;
 
+    /// <summary>What this payment bought, test by test.</summary>
+    public List<BillItem> Items { get; set; } = new();
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>
+/// One line of a bill: how much of that payment went against one test.
+///
+/// This is the join between the money and the work. A bill used to record
+/// only a lump sum against a visit, so "was this CBC paid for?" had no answer
+/// anywhere in the system - only "is this visit settled?". The lines are what
+/// a receipt is printed from, and what a day's takings are reconciled against
+/// the tests performed to earn them.
+/// </summary>
+public class BillItem
+{
+    public int Id { get; set; }
+    public int BillId { get; set; }
+    public Bill Bill { get; set; } = null!;
+
+    public int LabOrderId { get; set; }
+    public LabOrder LabOrder { get; set; } = null!;
+
+    /// <summary>
+    /// The test's name as it stood when the payment was taken, so an old
+    /// receipt still reads the way it was printed after the catalogue moves on.
+    /// </summary>
+    public string Description { get; set; } = string.Empty;
+
+    /// <summary>What this test was charged at, copied from the order.</summary>
+    public decimal Amount { get; set; }
+
+    /// <summary>How much of this payment was put against it.</summary>
+    public decimal AmountPaid { get; set; }
 }
 
 public class User

@@ -446,3 +446,8 @@
   color: var(--danger);
   font-weight: 600;
 }
+
+// Paid for, but the visit has more owing on it: worth noticing, not a warning.
+.foot-visit-owes {
+  color: var(--text-muted);
+}

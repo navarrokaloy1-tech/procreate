@@ -106,15 +106,27 @@ function detail(partial: Partial<LabOrderDetail> = {}): LabOrderDetail {
   } as LabOrderDetail;
 }
 
-/** A visit that still owes money, as the order detail reports it. */
-function owing(balance: number) {
+/**
+ * A test that still owes `balance`, as the order detail reports it.
+ * `visitBalance` is what the whole visit owes across every test on it, which
+ * can be more than this one test's share - or nothing, when this is the only
+ * test still unpaid.
+ */
+function owing(balance: number, visitBalance = balance) {
   return {
     payment: {
-      status: balance > 0 ? 'Partial' : 'Paid',
-      total: 500,
-      paid: 500 - balance,
+      charged: 450,
+      paid: 450 - balance,
       balance,
       settled: balance <= 0,
+      visit: {
+        status: visitBalance > 0 ? 'Partial' : 'Paid',
+        total: 500,
+        paid: 500 - visitBalance,
+        credit: 0,
+        balance: visitBalance,
+        settled: visitBalance <= 0,
+      },
     },
   } as Partial<LabOrderDetail>;
 }
@@ -349,6 +361,49 @@ describe('ResultEntry', () => {
   // Releasing against the money
   // ----------------------------------------------------------
 
+  it('releases a test that is paid for even while the visit owes on others', async () => {
+    const { component, api, confirm, toast } = page('Staff');
+    // This test is settled; the visit still owes 200 on its other tests.
+    api.order = detail({ status: 'Resulted', ...owing(0, 200) });
+    component.loadOrder();
+
+    expect(component.isSettled).toBe(true);
+    expect(component.wouldWaive).toBe(false);
+    expect(component.visitOwesMore).toBe(true);
+    expect(component.visitBalance).toBe(200);
+
+    await component.releaseResults();
+
+    // A plain confirmation, not a waiver: nothing is being written off.
+    expect(confirm.askedWithReason.length).toBe(0);
+    expect(confirm.asked.length).toBe(1);
+    const release = api.posts.find((p) => p.path.endsWith('/release'));
+    expect(release?.body).toEqual({ overrideReason: '' });
+    expect(toast.errors).toEqual([]);
+  });
+
+  it('holds back a test that is unpaid even while the visit is settled overall', async () => {
+    const { component, api, toast } = page('Staff');
+    // Credit on the visit has not reached this test.
+    api.order = detail({ status: 'Resulted', ...owing(450, 0) });
+    component.loadOrder();
+
+    await component.releaseResults();
+
+    expect(component.wouldWaive).toBe(true);
+    expect(toast.errors).toEqual([
+      'This test still owes PHP 450.00. Take the payment at the cashier first.',
+    ]);
+  });
+
+  it('says nothing about the visit when the visit owes nothing', () => {
+    const { component, api } = page();
+    api.order = detail({ status: 'Resulted', ...owing(0, 0) });
+    component.loadOrder();
+
+    expect(component.visitOwesMore).toBe(false);
+  });
+
   it('treats an order with no payment block as settled', () => {
     const { component, api } = page();
     api.order = detail({ status: 'Resulted' });
@@ -386,7 +441,7 @@ describe('ResultEntry', () => {
     expect(confirm.askedWithReason.length).toBe(0);
     expect(api.posts.some((p) => p.path.endsWith('/release'))).toBe(false);
     expect(toast.errors).toEqual([
-      'This visit still owes PHP 350.00. Take the payment at the cashier first.',
+      'This test still owes PHP 350.00. Take the payment at the cashier first.',
     ]);
   });
 

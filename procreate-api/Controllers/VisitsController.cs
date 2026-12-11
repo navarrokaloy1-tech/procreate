@@ -123,6 +123,7 @@ public class VisitsController : ControllerBase
         await _db.SaveChangesAsync();
 
         decimal total = 0;
+        var created = new List<LabOrder>();
         foreach (var testId in req.TestIds)
         {
             var test = await _db.LabTests.FindAsync(testId);
@@ -137,10 +138,19 @@ public class VisitsController : ControllerBase
                 SpecimenBarcode = $"SPX-{DateTime.Now:yyyyMMddHHmmss}-{testId}"
             };
             _db.LabOrders.Add(order);
+            created.Add(order);
             total += order.ChargedAmount;
         }
-        visit.TotalAmount = total;
-        visit.PaymentStatus = VisitCharges.StatusFor(visit.TotalAmount, visit.AmountPaid);
+
+        // Totals the visit, then splits whatever has been paid over its tests.
+        // A visit registered against money taken in advance arrives with the
+        // credit already spent on the tests it was taken for.
+        //
+        // The list is built here rather than read back off visit.LabOrders:
+        // EF puts a new order on that collection itself once the visit is
+        // tracked, so adding it a second time by hand counted every new test
+        // twice and inflated the total.
+        VisitCharges.Recompute(visit, created);
 
         await DeductSuppliesForTestsAsync(req.TestIds, visit.VisitCode);
         await _db.SaveChangesAsync();
@@ -195,6 +205,10 @@ public class VisitsController : ControllerBase
 
         var added = new List<LabOrder>();
 
+        // Snapshotted before anything is added, so the list handed to
+        // Recompute below is exactly the visit's orders once and only once.
+        var before = visit.LabOrders.ToList();
+
         foreach (var testId in toAdd)
         {
             var test = await _db.LabTests.FindAsync(testId);
@@ -211,14 +225,15 @@ public class VisitsController : ControllerBase
 
             _db.LabOrders.Add(order);
             added.Add(order);
-            visit.TotalAmount += order.ChargedAmount;
         }
 
         if (added.Count == 0)
             return BadRequest(new { message = "None of the selected tests exist." });
 
-        // Adding billable work can un-settle a previously paid visit.
-        visit.PaymentStatus = VisitCharges.StatusFor(visit.TotalAmount, visit.AmountPaid);
+        // Adding billable work can un-settle a previously paid visit, and any
+        // credit the visit is holding is spent on the new tests before more
+        // money is asked for.
+        VisitCharges.Recompute(visit, before.Concat(added).ToList());
 
         await DeductSuppliesForTestsAsync(added.Select(o => o.LabTestId), visit.VisitCode);
         await _db.SaveChangesAsync();
@@ -232,7 +247,7 @@ public class VisitsController : ControllerBase
         foreach (var order in newOrders)
             _ = _lis.SendOrderAsync(order);
 
-        return Ok(new { added = added.Count, visit.TotalAmount, visit.PaymentStatus });
+        return Ok(new { added = added.Count, visit.TotalAmount, visit.PaymentStatus, visit.UnallocatedCredit });
     }
 
     /// <summary>
@@ -256,18 +271,21 @@ public class VisitsController : ControllerBase
             });
         }
 
-        var visit = await _db.Visits.FindAsync(id);
+        var visit = await _db.Visits.Include(v => v.LabOrders).FirstOrDefaultAsync(v => v.Id == id);
         if (visit is null) return NotFound();
 
-        // At what it was charged, not at today's catalogue price.
-        visit.TotalAmount -= order.ChargedAmount;
-        if (visit.TotalAmount < 0) visit.TotalAmount = 0;
-        visit.PaymentStatus = VisitCharges.StatusFor(visit.TotalAmount, visit.AmountPaid);
-
         _db.LabOrders.Remove(order);
+
+        // Re-totalled and re-split from what is left, at what each test was
+        // charged rather than at today's catalogue price. Money the removed
+        // test was carrying goes to the tests still standing, and anything
+        // over stays on the visit as credit.
+        var remaining = visit.LabOrders.Where(o => o.Id != order.Id).ToList();
+        VisitCharges.Recompute(visit, remaining);
+
         await _db.SaveChangesAsync();
 
-        return Ok(new { visit.TotalAmount, visit.PaymentStatus });
+        return Ok(new { visit.TotalAmount, visit.PaymentStatus, visit.UnallocatedCredit });
     }
 
     /// <summary>
@@ -328,6 +346,11 @@ public class VisitsController : ControllerBase
             var visit = created[i];
             decimal total = 0;
 
+            // This visit's own orders. Named apart from `created`, which holds
+            // the visits, and built here rather than read off visit.LabOrders,
+            // which EF fills in itself once the visit is tracked.
+            var visitOrders = new List<LabOrder>();
+
             // Which panel each test was ordered under, snapshotted so the result
             // sheet can group by panel. First applied panel that contains a test
             // wins; tests not in any applied panel are left unpanelled.
@@ -348,7 +371,7 @@ public class VisitsController : ControllerBase
                 var test = await _db.LabTests.FindAsync(testId);
                 if (test is null) continue;
 
-                _db.LabOrders.Add(new LabOrder
+                var order = new LabOrder
                 {
                     VisitId = visit.Id,
                     LabTestId = testId,
@@ -356,13 +379,14 @@ public class VisitsController : ControllerBase
                     ChargedAmount = test.Price,
                     PanelName = panelByTest.TryGetValue(testId, out var pn) ? pn : string.Empty,
                     SpecimenBarcode = $"SPX-{DateTime.Now:yyyyMMddHHmmss}-{visit.Id}-{testId}"
-                });
+                };
 
+                _db.LabOrders.Add(order);
+                visitOrders.Add(order);
                 total += test.Price;
             }
 
-            visit.TotalAmount = total;
-            visit.PaymentStatus = VisitCharges.StatusFor(visit.TotalAmount, visit.AmountPaid);
+            VisitCharges.Recompute(visit, visitOrders);
             await DeductSuppliesForTestsAsync(
                 (entry.TestIds ?? new List<int>()).Distinct(), visit.VisitCode);
         }

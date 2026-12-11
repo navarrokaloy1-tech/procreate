@@ -383,13 +383,26 @@ public class LabController : ControllerBase
             // What the console needs to know before offering Release. The
             // reading screen never showed money at all, so whoever released a
             // result had no way of telling whether it had been paid for.
+            //
+            // This test's own standing is what the gate reads; the visit's is
+            // here too, because "paid for, but the visit still owes for the
+            // other two tests" is worth seeing before you hand a sheet over.
             payment = new
             {
-                status = order.Visit.PaymentStatus,
-                total = order.Visit.TotalAmount,
-                paid = order.Visit.AmountPaid,
-                balance = VisitCharges.Balance(order.Visit),
-                settled = VisitCharges.IsSettled(order.Visit)
+                charged = order.ChargedAmount,
+                paid = order.AmountPaid,
+                balance = PaymentAllocator.BalanceOf(order),
+                settled = PaymentAllocator.IsPaidFor(order),
+
+                visit = new
+                {
+                    status = order.Visit.PaymentStatus,
+                    total = order.Visit.TotalAmount,
+                    paid = order.Visit.AmountPaid,
+                    credit = order.Visit.UnallocatedCredit,
+                    balance = VisitCharges.Balance(order.Visit),
+                    settled = VisitCharges.IsSettled(order.Visit)
+                }
             },
 
             // A study with no parameters is written up in prose instead.
@@ -739,10 +752,13 @@ public class LabController : ControllerBase
     /// becomes the clinic's official answer: the sheet can be printed, emailed
     /// and read on the portal, and nothing on the order can be changed again.
     ///
-    /// It is refused while the visit still owes money. That is the whole of
-    /// the control — the official sheet does not exist before release, and
-    /// every delivery route asks for a released order — so this one check is
-    /// what stands between work done and work paid for.
+    /// It is refused while <em>this test</em> still owes money. The visit's
+    /// standing is not the question: a patient who has paid for their CBC but
+    /// not yet for the ultrasound on the same visit should get the CBC, and
+    /// gating on the visit either held both back or let both go. That is the
+    /// whole of the control — the official sheet does not exist before
+    /// release, and every delivery route asks for a released order — so this
+    /// one check is what stands between work done and work paid for.
     ///
     /// A clinic administrator may release anyway by giving a reason, because a
     /// hard refusal with no way past it would be worked around within a day:
@@ -767,19 +783,20 @@ public class LabController : ControllerBase
             return Conflict(new { message = "That result has already been released." });
 
         var visit = order.Visit;
-        var balance = VisitCharges.Balance(visit);
+        var balance = PaymentAllocator.BalanceOf(order);
         var reason = request?.OverrideReason?.Trim() ?? string.Empty;
 
-        if (!VisitCharges.IsSettled(visit))
+        if (!PaymentAllocator.IsPaidFor(order))
         {
             if (!User.Is(Roles.Admin))
             {
                 return Conflict(new
                 {
-                    message = $"{visit.VisitCode} still owes {balance:N2}. "
+                    message = $"{order.LabTest.Name} still owes {balance:N2} on {visit.VisitCode}. "
                             + "Take the payment at the cashier first, or ask an administrator to release it anyway.",
                     requiresPayment = true,
                     balance,
+                    visitBalance = VisitCharges.Balance(visit),
                     visit.VisitCode,
                     visit.PaymentStatus
                 });
@@ -789,18 +806,20 @@ public class LabController : ControllerBase
             {
                 return Conflict(new
                 {
-                    message = $"{visit.VisitCode} still owes {balance:N2}. "
+                    message = $"{order.LabTest.Name} still owes {balance:N2} on {visit.VisitCode}. "
                             + "Give a reason to release it unpaid.",
                     requiresPayment = true,
                     requiresReason = true,
                     balance,
+                    visitBalance = VisitCharges.Balance(visit),
                     visit.VisitCode,
                     visit.PaymentStatus
                 });
             }
 
             _audit.Record(User, AuditEntities.LabOrder, order.Id, AuditActions.Overridden,
-                $"Released {order.LabTest.Name} on {visit.VisitCode} with {balance:N2} outstanding. Reason: {reason}",
+                $"Released {order.LabTest.Name} on {visit.VisitCode} with {balance:N2} outstanding on the test "
+                + $"({VisitCharges.Balance(visit):N2} on the visit). Reason: {reason}",
                 visit.PatientId);
         }
 

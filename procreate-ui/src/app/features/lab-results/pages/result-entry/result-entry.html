@@ -277,7 +277,14 @@
              been paid for without leaving the screen for the cashier. -->
         <span class="info-card__foot-note foot-balance" *ngIf="!isReadOnly && wouldWaive">
           <app-icon name="alert-triangle" [size]="14"></app-icon>
-          Unpaid — {{ peso(balance) }} outstanding on this visit.
+          Unpaid — {{ peso(balance) }} outstanding on this test.
+        </span>
+
+        <!-- Paid for, but the patient still owes on other tests. The sheet can
+             go; the visit is not finished with the cashier. -->
+        <span class="info-card__foot-note foot-visit-owes" *ngIf="!isReadOnly && canRelease && visitOwesMore">
+          <app-icon name="info" [size]="14"></app-icon>
+          Paid — the visit still owes {{ peso(visitBalance) }} on its other tests.
         </span>
 
         <span class="info-card__foot-spacer"></span>

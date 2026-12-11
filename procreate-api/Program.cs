@@ -346,6 +346,10 @@ using (var scope = app.Services.CreateScope())
                      // Who took the payment.
                      ("Bills", "TakenByUserId", "INTEGER NULL"),
                      ("Bills", "TakenBy", "TEXT NOT NULL DEFAULT ''"),
+                     // Each test's share of what the visit has collected, and
+                     // the money on a visit that no live test is carrying.
+                     ("LabOrders", "AmountPaid", "TEXT NOT NULL DEFAULT '0.0'"),
+                     ("Visits", "UnallocatedCredit", "TEXT NOT NULL DEFAULT '0.0'"),
                  })
         {
             var columns = db.Database
@@ -403,6 +407,70 @@ using (var scope = app.Services.CreateScope())
              WHERE "ChargedAmount" IS NULL
                 OR CAST("ChargedAmount" AS REAL) = 0
             """);
+
+        // What a payment actually bought, test by test. EnsureCreated builds
+        // this for a fresh file; an existing dev database needs it adding.
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS "BillItems" (
+                "Id"          INTEGER NOT NULL CONSTRAINT "PK_BillItems" PRIMARY KEY AUTOINCREMENT,
+                "BillId"      INTEGER NOT NULL,
+                "LabOrderId"  INTEGER NOT NULL,
+                "Description" TEXT NOT NULL DEFAULT '',
+                "Amount"      TEXT NOT NULL DEFAULT '0.0',
+                "AmountPaid"  TEXT NOT NULL DEFAULT '0.0',
+                CONSTRAINT "FK_BillItems_Bills_BillId"
+                    FOREIGN KEY ("BillId") REFERENCES "Bills" ("Id") ON DELETE CASCADE,
+                CONSTRAINT "FK_BillItems_LabOrders_LabOrderId"
+                    FOREIGN KEY ("LabOrderId") REFERENCES "LabOrders" ("Id") ON DELETE RESTRICT
+            )
+            """);
+        db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_BillItems_BillId" ON "BillItems" ("BillId")""");
+        db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_BillItems_LabOrderId" ON "BillItems" ("LabOrderId")""");
+
+        // Split what each visit has already collected over its live tests,
+        // oldest first - the same rule the allocator applies from here on.
+        //
+        // Asked once, before the update, and only run on a database where no
+        // order has been allocated anything yet. Putting the same question in
+        // the UPDATE's own WHERE would have it re-read rows the statement is
+        // in the middle of writing, so whether a visit's second test got its
+        // share would come down to SQLite's update isolation.
+        var alreadyAllocated = db.Database
+            .SqlQueryRaw<int>("""
+                SELECT COUNT(*) AS Value FROM "LabOrders"
+                 WHERE "AmountPaid" IS NOT NULL AND CAST("AmountPaid" AS REAL) <> 0
+                """)
+            .AsEnumerable()
+            .FirstOrDefault();
+
+        if (alreadyAllocated == 0)
+        {
+            // CAST everywhere: SQLite holds a decimal as TEXT, and arithmetic
+            // on the strings would compare and add them as text.
+            db.Database.ExecuteSqlRaw("""
+                UPDATE "LabOrders"
+                   SET "AmountPaid" = MAX(MIN(
+                           (SELECT CAST(v."AmountPaid" AS REAL) FROM "Visits" v WHERE v."Id" = "LabOrders"."VisitId")
+                         - (SELECT COALESCE(SUM(CAST(e."ChargedAmount" AS REAL)), 0)
+                              FROM "LabOrders" e
+                             WHERE e."VisitId" = "LabOrders"."VisitId"
+                               AND e."Id" < "LabOrders"."Id"
+                               AND e."CancelledAt" IS NULL
+                               AND e."Status" <> 'Cancelled'),
+                           CAST("LabOrders"."ChargedAmount" AS REAL)), 0)
+                 WHERE "CancelledAt" IS NULL
+                   AND "Status" <> 'Cancelled'
+                """);
+
+            db.Database.ExecuteSqlRaw("""
+                UPDATE "Visits"
+                   SET "UnallocatedCredit" = MAX(
+                       CAST("AmountPaid" AS REAL)
+                     - (SELECT COALESCE(SUM(CAST(o."AmountPaid" AS REAL)), 0)
+                          FROM "LabOrders" o
+                         WHERE o."VisitId" = "Visits"."Id"), 0)
+                """);
+        }
     }
 
     DataSeeder.SeedSampleData(db);

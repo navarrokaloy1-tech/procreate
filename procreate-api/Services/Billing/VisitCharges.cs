@@ -24,10 +24,6 @@ public static class VisitCharges
         orders.Where(IsChargeable).Sum(o => o.ChargedAmount);
 
     /// <summary>
-    /// Paid | Partial | Unpaid. A visit with nothing to pay for reads as paid,
-    /// which is what lets a no-charge consultation release normally.
-    /// </summary>
-    /// <summary>
     /// What to hand back for a payment against an outstanding balance.
     /// Only the excess over what is still owed is change; a payment short of
     /// the balance is an instalment and gives none. Returning the raw
@@ -37,6 +33,10 @@ public static class VisitCharges
     public static decimal ChangeFor(decimal owed, decimal tendered) =>
         tendered > owed ? tendered - owed : 0;
 
+    /// <summary>
+    /// Paid | Partial | Unpaid. A visit with nothing to pay for reads as paid,
+    /// which is what lets a no-charge consultation release normally.
+    /// </summary>
     public static string StatusFor(decimal total, decimal paid) =>
         paid >= total ? "Paid" : paid > 0 ? "Partial" : "Unpaid";
 
@@ -51,9 +51,14 @@ public static class VisitCharges
     /// which must be all of the visit's orders — a partial list would quietly
     /// write off the tests left out of it.
     /// </summary>
-    public static void Recompute(Visit visit, IEnumerable<LabOrder> allOrders)
+    public static void Recompute(Visit visit, IReadOnlyCollection<LabOrder> allOrders)
     {
         visit.TotalAmount = ChargeableTotal(allOrders);
         visit.PaymentStatus = StatusFor(visit.TotalAmount, visit.AmountPaid);
+
+        // The split follows the total. Cancelling a test that had been paid
+        // for has to hand its share to the tests still standing, or the visit
+        // would read as settled while a test on it still read as unpaid.
+        PaymentAllocator.Reallocate(visit, allOrders);
     }
 }

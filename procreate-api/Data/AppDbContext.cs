@@ -17,6 +17,7 @@ public class AppDbContext : DbContext
     public DbSet<TestPanel> TestPanels => Set<TestPanel>();
     public DbSet<TestPanelItem> TestPanelItems => Set<TestPanelItem>();
     public DbSet<Bill> Bills => Set<Bill>();
+    public DbSet<BillItem> BillItems => Set<BillItem>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<Order> Orders => Set<Order>();
@@ -316,6 +317,24 @@ public class AppDbContext : DbContext
         // note. Both reads and the access check go through the order, and the
         // patient id on the row is what stops one chart's image being served
         // under another's.
+        // A bill's lines go with the bill. The lab order they point at must
+        // not: cancelling a test leaves the receipt that paid for it standing,
+        // because the money was taken and the record of it has to survive.
+        modelBuilder.Entity<BillItem>()
+            .HasOne(i => i.Bill)
+            .WithMany(b => b.Items)
+            .HasForeignKey(i => i.BillId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<BillItem>()
+            .HasOne(i => i.LabOrder)
+            .WithMany()
+            .HasForeignKey(i => i.LabOrderId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<BillItem>().HasIndex(i => i.BillId);
+        modelBuilder.Entity<BillItem>().HasIndex(i => i.LabOrderId);
+
         modelBuilder.Entity<LabOrderImage>()
             .HasOne(i => i.LabOrder)
             .WithMany()

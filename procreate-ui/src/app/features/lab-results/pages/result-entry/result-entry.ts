@@ -69,13 +69,24 @@ export interface LabOrderDetail {
   processedAt: string | null;
   releasedAt: string | null;
   chargedAmount: number;
-  /** The visit's standing, not this order's: the bill is raised per visit. */
+  /**
+   * This test's own standing, with the visit's alongside it. The gate reads
+   * the test: a patient who has paid for their CBC gets it even while the
+   * ultrasound on the same visit is still owed for.
+   */
   payment: {
-    status: string;
-    total: number;
+    charged: number;
     paid: number;
     balance: number;
     settled: boolean;
+    visit: {
+      status: string;
+      total: number;
+      paid: number;
+      credit: number;
+      balance: number;
+      settled: boolean;
+    };
   };
   /** 'parameters' for measured tests, 'narrative' for studies that are read. */
   resultKind: string;
@@ -204,15 +215,30 @@ export class ResultEntry implements OnInit, OnDestroy {
     return this.order?.status === 'Resulted';
   }
 
-  /** What the visit still owes, or zero when it is settled. */
+  /** What this test still owes, or zero when it is paid for. */
   get balance(): number {
     const balance = this.order?.payment?.balance ?? 0;
     return balance > 0 ? balance : 0;
   }
 
-  /** Whether the visit behind this order has been paid for in full. */
+  /** Whether this test has been paid for in full. */
   get isSettled(): boolean {
     return this.order?.payment?.settled !== false;
+  }
+
+  /** What the whole visit still owes, across every test on it. */
+  get visitBalance(): number {
+    const balance = this.order?.payment?.visit?.balance ?? 0;
+    return balance > 0 ? balance : 0;
+  }
+
+  /**
+   * Whether this test is paid for while the visit it sits on is not - worth
+   * saying out loud, because the sheet about to be handed over is settled
+   * even though the patient still owes the clinic money.
+   */
+  get visitOwesMore(): boolean {
+    return this.isSettled && this.visitBalance > 0;
   }
 
   /**
@@ -472,7 +498,7 @@ export class ResultEntry implements OnInit, OnDestroy {
       // round trip, but the API refuses it either way.
       if (!this.canWaive) {
         this.toast.error(
-          `This visit still owes ${this.peso(this.balance)}. ` +
+          `This test still owes ${this.peso(this.balance)}. ` +
             'Take the payment at the cashier first.'
         );
         return;
@@ -480,7 +506,7 @@ export class ResultEntry implements OnInit, OnDestroy {
 
       const reason = await this.confirm.askWithReason({
         title: 'Release without payment',
-        message: `This visit still owes ${this.peso(this.balance)}.`,
+        message: `This test still owes ${this.peso(this.balance)}.`,
         detail:
           'Releasing hands over the official result for work that has not been ' +
           'paid for. Your name and reason go on the record.',
