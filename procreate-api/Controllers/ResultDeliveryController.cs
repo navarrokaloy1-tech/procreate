@@ -320,6 +320,19 @@ public class ResultDeliveryController : ControllerBase
 
         if (order is null) return NotFound(new { message = "Lab order not found." });
 
+        // The official sheet exists only once the result is released, and
+        // release is what checks the money. Serving it earlier handed out the
+        // finished document — letterhead, QR and all — for work that had been
+        // neither signed off nor paid for, with only the signature missing.
+        if (order.ReleasedAt is null)
+        {
+            return Conflict(new
+            {
+                message = "That result has not been released yet, so there is no result sheet to print.",
+                requiresRelease = true
+            });
+        }
+
         var patient = order.Visit.Patient;
         var patientDto = new DeliveryPatientDto(
             patient.Id, patient.PatientCode,
@@ -352,8 +365,9 @@ public class ResultDeliveryController : ControllerBase
                     prm.Name, prm.Unit, prm.ReferenceRange, value?.Value ?? "", value?.Flag ?? "");
             }).ToList());
 
-        // Signatures only once released, matching the delivered copy.
-        var includeSignature = order.ReleasedAt != null;
+        // Released by the time we get here, so the sheet is always the signed
+        // one, matching the emailed and delivered copies exactly.
+        const bool includeSignature = true;
         var qrPng = GetPatientQrPng(patient.PatientCode);
 
         var pdf = _pdf.Build(

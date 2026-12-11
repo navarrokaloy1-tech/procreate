@@ -340,6 +340,12 @@ using (var scope = app.Services.CreateScope())
                      ("DoctorDaysOff", "IsAllDay", "INTEGER NOT NULL DEFAULT 1"),
                      ("DoctorDaysOff", "StartTime", "TEXT NOT NULL DEFAULT ''"),
                      ("DoctorDaysOff", "EndTime", "TEXT NOT NULL DEFAULT ''"),
+                     // What a test was charged at when it was ordered. Backfilled
+                     // below for orders written before the column existed.
+                     ("LabOrders", "ChargedAmount", "TEXT NOT NULL DEFAULT '0.0'"),
+                     // Who took the payment.
+                     ("Bills", "TakenByUserId", "INTEGER NULL"),
+                     ("Bills", "TakenBy", "TEXT NOT NULL DEFAULT ''"),
                  })
         {
             var columns = db.Database
@@ -377,6 +383,26 @@ using (var scope = app.Services.CreateScope())
             .ToList();
         if (!appointmentColumns.Contains("DurationMinutes"))
             db.Database.ExecuteSqlRaw("""ALTER TABLE "Appointments" ADD COLUMN "DurationMinutes" INTEGER NULL""");
+
+        // Orders written before ChargedAmount existed carry nothing, which
+        // would read as free work and let every old visit release unpaid. The
+        // catalogue price today is the best record there is of what they were
+        // charged; only rows still sitting at zero are touched, so this never
+        // rewrites a charge that was actually recorded.
+        //
+        // SQLite holds a decimal as TEXT, so the zero this is looking for is
+        // the string '0.0' and not the number 0 - comparing the two matches
+        // nothing at all, since SQLite sorts every number below every string.
+        // Hence the CAST: without it this runs, reports success and leaves
+        // every row untouched.
+        db.Database.ExecuteSqlRaw("""
+            UPDATE "LabOrders"
+               SET "ChargedAmount" = (
+                   SELECT "Price" FROM "LabTests" WHERE "LabTests"."Id" = "LabOrders"."LabTestId"
+               )
+             WHERE "ChargedAmount" IS NULL
+                OR CAST("ChargedAmount" AS REAL) = 0
+            """);
     }
 
     DataSeeder.SeedSampleData(db);

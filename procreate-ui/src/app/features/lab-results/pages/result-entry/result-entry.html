@@ -272,6 +272,14 @@
         <span class="info-card__foot-note" *ngIf="!isReadOnly && !canRelease">
           Save the reading first, then release it.
         </span>
+
+        <!-- Whoever releases a result should be able to see whether it has
+             been paid for without leaving the screen for the cashier. -->
+        <span class="info-card__foot-note foot-balance" *ngIf="!isReadOnly && wouldWaive">
+          <app-icon name="alert-triangle" [size]="14"></app-icon>
+          Unpaid — {{ peso(balance) }} outstanding on this visit.
+        </span>
+
         <span class="info-card__foot-spacer"></span>
 
         <button type="button" class="btn btn-secondary" (click)="back()">Back</button>
@@ -291,7 +299,7 @@
           [disabled]="isReleasing || !canRelease"
         >
           <app-icon name="check" [size]="16"></app-icon>
-          {{ isReleasing ? 'Releasing...' : 'Release' }}
+          {{ isReleasing ? 'Releasing...' : wouldWaive ? 'Release unpaid' : 'Release' }}
         </button>
       </div>
     </div>

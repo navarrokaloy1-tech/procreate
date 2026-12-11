@@ -31,6 +31,21 @@ import { ConfirmService } from '../../services/confirm';
               @if (request.detail) {
                 <p class="confirm__detail">{{ request.detail }}</p>
               }
+              @if (request.promptLabel) {
+                <label class="confirm__prompt-label" for="confirmReason">
+                  {{ request.promptLabel }}
+                </label>
+                <input
+                  id="confirmReason"
+                  type="text"
+                  class="form-control confirm__prompt"
+                  autofocus
+                  [placeholder]="request.promptPlaceholder"
+                  [value]="confirmService.reason()"
+                  (input)="onReason($event)"
+                  (keydown.enter)="confirmService.accept()"
+                />
+              }
             </div>
           </div>
           <div class="modal-footer">
@@ -42,7 +57,7 @@ import { ConfirmService } from '../../services/confirm';
               class="btn"
               [class.btn-danger]="request.tone === 'danger'"
               [class.btn-primary]="request.tone !== 'danger'"
-              autofocus
+              [disabled]="request.promptLabel && !confirmService.reason().trim()"
               (click)="confirmService.accept()"
             >
               {{ request.confirmLabel }}
@@ -107,10 +122,22 @@ import { ConfirmService } from '../../services/confirm';
       font-size: var(--font-size-sm);
       line-height: 1.5;
     }
+
+    .confirm__prompt-label {
+      display: block;
+      margin: 0.9rem 0 0.35rem;
+      font-size: var(--font-size-sm);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
   `]
 })
 export class ConfirmDialogComponent {
   protected readonly confirmService = inject(ConfirmService);
+
+  onReason(event: Event): void {
+    this.confirmService.reason.set((event.target as HTMLInputElement).value);
+  }
 
   @HostListener('document:keydown.escape')
   onEscape(): void {

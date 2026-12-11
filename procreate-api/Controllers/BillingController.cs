@@ -1,5 +1,7 @@
 using ProCreateApi.Data;
 using ProCreateApi.Models;
+using ProCreateApi.Services.Billing;
+using ProCreateApi.Services.Auth;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -32,6 +34,7 @@ public class BillingController : ControllerBase
             changeAmount = b.Change,
             b.PaymentMethod,
             b.Status,
+            b.TakenBy,
             b.CreatedAt
         });
         return Ok(new { total, page, pageSize, data });
@@ -53,7 +56,11 @@ public class BillingController : ControllerBase
         if (visit is null) return NotFound("Visit not found");
 
         var count = await _db.Bills.CountAsync();
-        var subTotal = visit.LabOrders.Sum(o => o.LabTest.Price);
+
+        // What the visit's live tests were charged at when they were ordered.
+        // Cancelled ones are left out — they used to be billed for, because
+        // this summed every order on the visit at today's catalogue price.
+        var subTotal = VisitCharges.ChargeableTotal(visit.LabOrders);
         var discount = req.DiscountAmount;
         var total = subTotal - discount;
 
@@ -65,16 +72,27 @@ public class BillingController : ControllerBase
             Discount = discount,
             Total = total,
             AmountPaid = req.AmountPaid,
-            Change = req.AmountPaid - total,
+            // Change is only handed back when the payment covers what is left;
+            // an instalment short of the balance gives none.
+            Change = VisitCharges.ChangeFor(total - visit.AmountPaid, req.AmountPaid),
             PaymentMethod = req.PaymentMethod,
-            Status = req.AmountPaid >= total ? "Paid" : "Partial",
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow,
+            TakenByUserId = User.Id(),
+            TakenBy = User.DisplayName()
         };
 
-        visit.AmountPaid = req.AmountPaid;
-        visit.PaymentStatus = bill.Status;
+        // Added to, not replaced. A second bill against the same visit used to
+        // overwrite this, so the first payment vanished from the visit even
+        // though its own bill still recorded it.
+        visit.AmountPaid += req.AmountPaid - bill.Change;
         visit.PaymentMethod = req.PaymentMethod;
         visit.TotalAmount = total;
+        visit.PaymentStatus = VisitCharges.StatusFor(visit.TotalAmount, visit.AmountPaid);
+
+        // Where the visit stands now this payment is in, not where this one
+        // payment stands against the whole visit. The last instalment of three
+        // settles the visit, and used to be filed as "Partial" all the same.
+        bill.Status = visit.PaymentStatus;
 
         _db.Bills.Add(bill);
         await _db.SaveChangesAsync();
@@ -87,14 +105,46 @@ public class BillingController : ControllerBase
         var fromDate = from ?? DateTime.UtcNow.AddDays(-30);
         var toDate = to ?? DateTime.UtcNow;
 
-        var bills = await _db.Bills.Where(b => b.CreatedAt >= fromDate && b.CreatedAt <= toDate && b.Status == "Paid").ToListAsync();
+        // Every bill in the window, settled or not. Filtering to Status "Paid"
+        // left every part-payment out of the takings while the test it was
+        // for still counted as performed.
+        var bills = await _db.Bills
+            .Where(b => b.CreatedAt >= fromDate && b.CreatedAt <= toDate)
+            .ToListAsync();
+
+        // Change handed back is not takings.
+        var collected = bills.Sum(b => b.AmountPaid - b.Change);
+
+        // What was billed is a property of the visit, not of each receipt
+        // written against it. Summing every bill's Total counted a visit paid
+        // in three instalments three times over, and then reported the two
+        // phantom copies as money still owed.
+        var visitIds = bills.Select(b => b.VisitId).Distinct().ToList();
+        var visits = await _db.Visits
+            .Where(v => visitIds.Contains(v.Id))
+            .Select(v => new { v.TotalAmount, v.AmountPaid })
+            .ToListAsync();
+
+        var billed = visits.Sum(v => v.TotalAmount);
+        var outstanding = visits.Sum(v => Math.Max(v.TotalAmount - v.AmountPaid, 0));
 
         return Ok(new
         {
-            totalRevenue = bills.Sum(b => b.Total),
+            totalRevenue = collected,
+            totalBilled = billed,
+            outstanding,
             totalBills = bills.Count,
-            averageBill = bills.Count > 0 ? bills.Average(b => b.Total) : 0,
-            byMethod = bills.GroupBy(b => b.PaymentMethod).Select(g => new { method = g.Key, amount = g.Sum(b => b.Total), count = g.Count() })
+            visitsBilled = visits.Count,
+            unsettledVisits = visits.Count(v => v.AmountPaid < v.TotalAmount),
+            averageBill = visits.Count > 0 ? billed / visits.Count : 0,
+            byMethod = bills
+                .GroupBy(b => b.PaymentMethod)
+                .Select(g => new
+                {
+                    method = g.Key,
+                    amount = g.Sum(b => b.AmountPaid - b.Change),
+                    count = g.Count()
+                })
         });
     }
 }

@@ -1,4 +1,5 @@
 using ProCreateApi.Data;
+using ProCreateApi.Services.Billing;
 using ProCreateApi.Models;
 using ProCreateApi.Services.Inventory;
 using ProCreateApi.Services.Lis;
@@ -131,12 +132,15 @@ public class VisitsController : ControllerBase
                 VisitId = visit.Id,
                 LabTestId = testId,
                 Status = "Ordered",
+                // The price as it stands now, kept with the order.
+                ChargedAmount = test.Price,
                 SpecimenBarcode = $"SPX-{DateTime.Now:yyyyMMddHHmmss}-{testId}"
             };
             _db.LabOrders.Add(order);
-            total += test.Price;
+            total += order.ChargedAmount;
         }
         visit.TotalAmount = total;
+        visit.PaymentStatus = VisitCharges.StatusFor(visit.TotalAmount, visit.AmountPaid);
 
         await DeductSuppliesForTestsAsync(req.TestIds, visit.VisitCode);
         await _db.SaveChangesAsync();
@@ -201,21 +205,20 @@ public class VisitsController : ControllerBase
                 VisitId = visit.Id,
                 LabTestId = testId,
                 Status = "Ordered",
+                ChargedAmount = test.Price,
                 SpecimenBarcode = $"SPX-{DateTime.Now:yyyyMMddHHmmss}-{testId}"
             };
 
             _db.LabOrders.Add(order);
             added.Add(order);
-            visit.TotalAmount += test.Price;
+            visit.TotalAmount += order.ChargedAmount;
         }
 
         if (added.Count == 0)
             return BadRequest(new { message = "None of the selected tests exist." });
 
         // Adding billable work can un-settle a previously paid visit.
-        visit.PaymentStatus = visit.AmountPaid >= visit.TotalAmount
-            ? "Paid"
-            : visit.AmountPaid > 0 ? "Partial" : "Unpaid";
+        visit.PaymentStatus = VisitCharges.StatusFor(visit.TotalAmount, visit.AmountPaid);
 
         await DeductSuppliesForTestsAsync(added.Select(o => o.LabTestId), visit.VisitCode);
         await _db.SaveChangesAsync();
@@ -256,13 +259,15 @@ public class VisitsController : ControllerBase
         var visit = await _db.Visits.FindAsync(id);
         if (visit is null) return NotFound();
 
-        visit.TotalAmount -= order.LabTest.Price;
+        // At what it was charged, not at today's catalogue price.
+        visit.TotalAmount -= order.ChargedAmount;
         if (visit.TotalAmount < 0) visit.TotalAmount = 0;
+        visit.PaymentStatus = VisitCharges.StatusFor(visit.TotalAmount, visit.AmountPaid);
 
         _db.LabOrders.Remove(order);
         await _db.SaveChangesAsync();
 
-        return Ok(new { visit.TotalAmount });
+        return Ok(new { visit.TotalAmount, visit.PaymentStatus });
     }
 
     /// <summary>
@@ -348,6 +353,7 @@ public class VisitsController : ControllerBase
                     VisitId = visit.Id,
                     LabTestId = testId,
                     Status = "Ordered",
+                    ChargedAmount = test.Price,
                     PanelName = panelByTest.TryGetValue(testId, out var pn) ? pn : string.Empty,
                     SpecimenBarcode = $"SPX-{DateTime.Now:yyyyMMddHHmmss}-{visit.Id}-{testId}"
                 });
@@ -356,6 +362,7 @@ public class VisitsController : ControllerBase
             }
 
             visit.TotalAmount = total;
+            visit.PaymentStatus = VisitCharges.StatusFor(visit.TotalAmount, visit.AmountPaid);
             await DeductSuppliesForTestsAsync(
                 (entry.TestIds ?? new List<int>()).Distinct(), visit.VisitCode);
         }

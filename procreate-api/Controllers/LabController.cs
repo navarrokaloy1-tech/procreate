@@ -1,5 +1,6 @@
 using ProCreateApi.Data;
 using ProCreateApi.Services.Audit;
+using ProCreateApi.Services.Billing;
 using ProCreateApi.Services.Auth;
 using ProCreateApi.Services.Lab;
 using ProCreateApi.Services.Search;
@@ -377,6 +378,19 @@ public class LabController : ControllerBase
             order.CollectedAt,
             order.ProcessedAt,
             order.ReleasedAt,
+            order.ChargedAmount,
+
+            // What the console needs to know before offering Release. The
+            // reading screen never showed money at all, so whoever released a
+            // result had no way of telling whether it had been paid for.
+            payment = new
+            {
+                status = order.Visit.PaymentStatus,
+                total = order.Visit.TotalAmount,
+                paid = order.Visit.AmountPaid,
+                balance = VisitCharges.Balance(order.Visit),
+                settled = VisitCharges.IsSettled(order.Visit)
+            },
 
             // A study with no parameters is written up in prose instead.
             resultKind = order.LabTest.Parameters.Count > 0 ? "parameters" : "narrative",
@@ -474,12 +488,20 @@ public class LabController : ControllerBase
         order.CancelledBy = performedBy;
         order.CancelReason = request?.Reason?.Trim() ?? string.Empty;
 
+        // A cancelled test is not charged for. It used to stay on the visit's
+        // total, so the patient still owed for work that was never done — and
+        // the balance that the release gate reads would have been wrong.
+        var siblings = await _db.LabOrders.Where(o => o.VisitId == order.VisitId).ToListAsync();
+        VisitCharges.Recompute(order.Visit, siblings);
+
         await _db.SaveChangesAsync();
 
         return Ok(new
         {
             order.Id, order.Status, order.CancelledAt, order.CancelledBy, order.CancelReason,
-            itemsReturned = returned
+            itemsReturned = returned,
+            visitTotal = order.Visit.TotalAmount,
+            paymentStatus = order.Visit.PaymentStatus
         });
     }
 
@@ -710,15 +732,89 @@ public class LabController : ControllerBase
         return allowed.Count == 0 || allowed.Contains(order.LabTest.Category.Department);
     }
 
+    public record ReleaseRequest(string? OverrideReason);
+
+    /// <summary>
+    /// Releases a result to the patient record, which is the point at which it
+    /// becomes the clinic's official answer: the sheet can be printed, emailed
+    /// and read on the portal, and nothing on the order can be changed again.
+    ///
+    /// It is refused while the visit still owes money. That is the whole of
+    /// the control — the official sheet does not exist before release, and
+    /// every delivery route asks for a released order — so this one check is
+    /// what stands between work done and work paid for.
+    ///
+    /// A clinic administrator may release anyway by giving a reason, because a
+    /// hard refusal with no way past it would be worked around within a day:
+    /// charity cases, staff, an HMO settling monthly and a card terminal that
+    /// is down are all ordinary. The reason is written to the audit trail, so
+    /// a waiver is a decision somebody owns rather than a hole.
+    /// </summary>
     [HttpPost("orders/{id}/release")]
-    public async Task<IActionResult> ReleaseResult(int id)
+    public async Task<IActionResult> ReleaseResult(int id, [FromBody] ReleaseRequest? request)
     {
-        var order = await _db.LabOrders.FindAsync(id);
+        var order = await _db.LabOrders
+            .Include(o => o.Visit)
+            .Include(o => o.LabTest)
+            .FirstOrDefaultAsync(o => o.Id == id);
+
         if (order is null) return NotFound();
+
+        if (order.Status.Equals("Cancelled", StringComparison.OrdinalIgnoreCase))
+            return Conflict(new { message = "That order was cancelled and cannot be released." });
+
+        if (order.ReleasedAt is not null)
+            return Conflict(new { message = "That result has already been released." });
+
+        var visit = order.Visit;
+        var balance = VisitCharges.Balance(visit);
+        var reason = request?.OverrideReason?.Trim() ?? string.Empty;
+
+        if (!VisitCharges.IsSettled(visit))
+        {
+            if (!User.Is(Roles.Admin))
+            {
+                return Conflict(new
+                {
+                    message = $"{visit.VisitCode} still owes {balance:N2}. "
+                            + "Take the payment at the cashier first, or ask an administrator to release it anyway.",
+                    requiresPayment = true,
+                    balance,
+                    visit.VisitCode,
+                    visit.PaymentStatus
+                });
+            }
+
+            if (reason.Length == 0)
+            {
+                return Conflict(new
+                {
+                    message = $"{visit.VisitCode} still owes {balance:N2}. "
+                            + "Give a reason to release it unpaid.",
+                    requiresPayment = true,
+                    requiresReason = true,
+                    balance,
+                    visit.VisitCode,
+                    visit.PaymentStatus
+                });
+            }
+
+            _audit.Record(User, AuditEntities.LabOrder, order.Id, AuditActions.Overridden,
+                $"Released {order.LabTest.Name} on {visit.VisitCode} with {balance:N2} outstanding. Reason: {reason}",
+                visit.PatientId);
+        }
+
         order.Status = "Released";
         order.ReleasedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        return Ok(order);
+
+        return Ok(new
+        {
+            order.Id,
+            order.Status,
+            order.ReleasedAt,
+            releasedWithBalance = balance > 0 ? balance : 0
+        });
     }
 
     [HttpGet("orders/{id}/qr")]

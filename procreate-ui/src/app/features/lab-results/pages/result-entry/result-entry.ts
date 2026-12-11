@@ -2,7 +2,7 @@ import { Component, OnDestroy, OnInit, ChangeDetectorRef } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiService } from '../../../../core/services/api';
 import { ConfirmService } from '../../../../core/services/confirm';
-import { AuthService } from '../../../../core/services/auth';
+import { AuthService, ROLES } from '../../../../core/services/auth';
 import { ToastService } from '../../../../core/services/toast';
 
 export interface ResultParameter {
@@ -68,6 +68,15 @@ export interface LabOrderDetail {
   collectedAt: string | null;
   processedAt: string | null;
   releasedAt: string | null;
+  chargedAmount: number;
+  /** The visit's standing, not this order's: the bill is raised per visit. */
+  payment: {
+    status: string;
+    total: number;
+    paid: number;
+    balance: number;
+    settled: boolean;
+  };
   /** 'parameters' for measured tests, 'narrative' for studies that are read. */
   resultKind: string;
   /** Whether this study files images - Imaging, Heart Station, IUI, Semen Analysis. */
@@ -193,6 +202,30 @@ export class ResultEntry implements OnInit, OnDestroy {
    */
   get canRelease(): boolean {
     return this.order?.status === 'Resulted';
+  }
+
+  /** What the visit still owes, or zero when it is settled. */
+  get balance(): number {
+    const balance = this.order?.payment?.balance ?? 0;
+    return balance > 0 ? balance : 0;
+  }
+
+  /** Whether the visit behind this order has been paid for in full. */
+  get isSettled(): boolean {
+    return this.order?.payment?.settled !== false;
+  }
+
+  /**
+   * Whether releasing would mean waiving the balance. Only an administrator
+   * may, and the API checks the same thing - this decides what the dialog
+   * asks for, not what is allowed.
+   */
+  get wouldWaive(): boolean {
+    return this.canRelease && !this.isSettled;
+  }
+
+  get canWaive(): boolean {
+    return this.auth.is(ROLES.admin);
   }
 
   /** Whether this study files images at all. */
@@ -432,30 +465,73 @@ export class ResultEntry implements OnInit, OnDestroy {
   async releaseResults(): Promise<void> {
     if (!this.order || !this.canRelease) return;
 
-    const confirmed = await this.confirm.ask({
-      title: 'Release result',
-      message: 'Release this result?',
-      detail: 'It becomes part of the patient record and can no longer be edited.',
-      confirmLabel: 'Release',
-      tone: 'primary',
-    });
-    if (!confirmed) return;
+    let overrideReason = '';
+
+    if (this.wouldWaive) {
+      // Not an administrator: there is nothing to ask. Saying so here saves a
+      // round trip, but the API refuses it either way.
+      if (!this.canWaive) {
+        this.toast.error(
+          `This visit still owes ${this.peso(this.balance)}. ` +
+            'Take the payment at the cashier first.'
+        );
+        return;
+      }
+
+      const reason = await this.confirm.askWithReason({
+        title: 'Release without payment',
+        message: `This visit still owes ${this.peso(this.balance)}.`,
+        detail:
+          'Releasing hands over the official result for work that has not been ' +
+          'paid for. Your name and reason go on the record.',
+        promptLabel: 'Why is this being released unpaid?',
+        promptPlaceholder: 'e.g. HMO settles monthly, charity case',
+        confirmLabel: 'Release unpaid',
+        tone: 'danger',
+      });
+      if (reason === null) return;
+      overrideReason = reason;
+    } else {
+      const confirmed = await this.confirm.ask({
+        title: 'Release result',
+        message: 'Release this result?',
+        detail: 'It becomes part of the patient record and can no longer be edited.',
+        confirmLabel: 'Release',
+        tone: 'primary',
+      });
+      if (!confirmed) return;
+    }
 
     this.isReleasing = true;
     this.cdr.markForCheck();
-    this.apiService.post<void>('lab/orders/' + this.orderId + '/release', {}).subscribe({
-      next: () => {
-        this.isReleasing = false;
-        this.toast.success('Result released to the patient record.');
-        this.loadOrder();
-        this.cdr.markForCheck();
-      },
-      error: () => {
-        this.isReleasing = false;
-        this.toast.error('Failed to release the result. Please try again.');
-        this.cdr.markForCheck();
-      },
-    });
+    this.apiService
+      .post<void>('lab/orders/' + this.orderId + '/release', { overrideReason })
+      .subscribe({
+        next: () => {
+          this.isReleasing = false;
+          this.toast.success(
+            overrideReason
+              ? 'Result released, with the balance waived and recorded.'
+              : 'Result released to the patient record.'
+          );
+          this.loadOrder();
+          this.cdr.markForCheck();
+        },
+        error: (err) => {
+          this.isReleasing = false;
+          this.toast.error(
+            err?.error?.message ?? 'Failed to release the result. Please try again.'
+          );
+          // The balance may be why it was refused, so take a fresh reading.
+          this.loadOrder();
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  /** Pesos, for the messages that quote a balance. */
+  peso(amount: number): string {
+    return `PHP ${amount.toFixed(2)}`;
   }
 
   /**
@@ -465,6 +541,10 @@ export class ResultEntry implements OnInit, OnDestroy {
    */
   print(): void {
     if (!this.order) return;
+    if (!this.order.releasedAt) {
+      this.toast.error('Release the result first — the sheet is the released copy.');
+      return;
+    }
     this.isPrinting = true;
     this.cdr.markForCheck();
 

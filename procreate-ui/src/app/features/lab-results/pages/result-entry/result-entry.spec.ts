@@ -24,12 +24,18 @@ class ApiStub {
   saveResponse: { stage: string } = { stage: 'In Progress' };
   uploadFails = false;
 
+  /** Set to make the release endpoint refuse, the way the gate does. */
+  releaseError: unknown = null;
+
   get<T>(_path: string) { return of(this.order as unknown as T); }
 
   getBlob(_path: string) { return of(new Blob([new Uint8Array([1, 2])])); }
 
   post<T>(path: string, body: unknown) {
     this.posts.push({ path, body });
+    if (path.endsWith('/release') && this.releaseError) {
+      return throwError(() => this.releaseError);
+    }
     if (path.includes('/images')) {
       return this.uploadFails
         ? throwError(() => ({ error: { message: 'Only JPG, JPEG or PNG images can be uploaded.' } }))
@@ -54,7 +60,22 @@ class ToastStub {
 
 class ConfirmStub {
   answer = true;
-  async ask(_: unknown) { return this.answer; }
+
+  /** What askWithReason answers with. null stands for backing out. */
+  reason: string | null = 'HMO settles monthly';
+
+  asked: unknown[] = [];
+  askedWithReason: unknown[] = [];
+
+  async ask(options: unknown) {
+    this.asked.push(options);
+    return this.answer;
+  }
+
+  async askWithReason(options: unknown) {
+    this.askedWithReason.push(options);
+    return this.reason;
+  }
 }
 
 function detail(partial: Partial<LabOrderDetail> = {}): LabOrderDetail {
@@ -85,6 +106,19 @@ function detail(partial: Partial<LabOrderDetail> = {}): LabOrderDetail {
   } as LabOrderDetail;
 }
 
+/** A visit that still owes money, as the order detail reports it. */
+function owing(balance: number) {
+  return {
+    payment: {
+      status: balance > 0 ? 'Partial' : 'Paid',
+      total: 500,
+      paid: 500 - balance,
+      balance,
+      settled: balance <= 0,
+    },
+  } as Partial<LabOrderDetail>;
+}
+
 function image(id: number, fileName: string): OrderImage {
   return {
     id,
@@ -102,14 +136,14 @@ function file(name: string, type: string, size = 128): File {
   return new File([blob], name, { type });
 }
 
-function page() {
+function page(role = 'Staff') {
   const api = new ApiStub();
   const toast = new ToastStub();
   const confirm = new ConfirmStub();
 
   const component = new ResultEntry(
     api as unknown as ApiService,
-    { role: 'Staff' } as unknown as AuthService,
+    { role, is: (wanted: string) => wanted === role } as unknown as AuthService,
     { snapshot: { paramMap: { get: () => '5' } } } as unknown as ActivatedRoute,
     { navigate: () => {} } as unknown as Router,
     { markForCheck: () => {}, detectChanges: () => {} } as unknown as ChangeDetectorRef,
@@ -309,6 +343,102 @@ describe('ResultEntry', () => {
     expect(component.imageSize(512)).toBe('512 B');
     expect(component.imageSize(2048)).toBe('2 KB');
     expect(component.imageSize(1_572_864)).toBe('1.5 MB');
+  });
+
+  // ----------------------------------------------------------
+  // Releasing against the money
+  // ----------------------------------------------------------
+
+  it('treats an order with no payment block as settled', () => {
+    const { component, api } = page();
+    api.order = detail({ status: 'Resulted' });
+    component.loadOrder();
+
+    // Nothing to go on is not the same as unpaid; the API is the authority
+    // and it refuses on its own reading.
+    expect(component.isSettled).toBe(true);
+    expect(component.wouldWaive).toBe(false);
+    expect(component.balance).toBe(0);
+  });
+
+  it('sends a plain release when the visit is paid up', async () => {
+    const { component, api, confirm } = page();
+    api.order = detail({ status: 'Resulted', ...owing(0) });
+    component.loadOrder();
+
+    await component.releaseResults();
+
+    expect(confirm.askedWithReason.length).toBe(0);
+    const release = api.posts.find((p) => p.path.endsWith('/release'));
+    expect(release?.body).toEqual({ overrideReason: '' });
+  });
+
+  it('turns a clerk away from an unpaid release without asking anything', async () => {
+    const { component, api, toast, confirm } = page('Staff');
+    api.order = detail({ status: 'Resulted', ...owing(350) });
+    component.loadOrder();
+
+    await component.releaseResults();
+
+    expect(component.wouldWaive).toBe(true);
+    expect(component.canWaive).toBe(false);
+    expect(confirm.asked.length).toBe(0);
+    expect(confirm.askedWithReason.length).toBe(0);
+    expect(api.posts.some((p) => p.path.endsWith('/release'))).toBe(false);
+    expect(toast.errors).toEqual([
+      'This visit still owes PHP 350.00. Take the payment at the cashier first.',
+    ]);
+  });
+
+  it('lets an administrator waive it, and carries the reason to the API', async () => {
+    const { component, api, toast, confirm } = page('Admin');
+    api.order = detail({ status: 'Resulted', ...owing(350) });
+    component.loadOrder();
+    confirm.reason = 'Charity case, approved by Dr Reyes';
+
+    await component.releaseResults();
+
+    expect(confirm.askedWithReason.length).toBe(1);
+    const release = api.posts.find((p) => p.path.endsWith('/release'));
+    expect(release?.body).toEqual({ overrideReason: 'Charity case, approved by Dr Reyes' });
+    expect(toast.successes).toEqual([
+      'Result released, with the balance waived and recorded.',
+    ]);
+  });
+
+  it('sends nothing when the administrator backs out of the waiver', async () => {
+    const { component, api, confirm } = page('Admin');
+    api.order = detail({ status: 'Resulted', ...owing(350) });
+    component.loadOrder();
+    confirm.reason = null;
+
+    await component.releaseResults();
+
+    expect(api.posts.some((p) => p.path.endsWith('/release'))).toBe(false);
+  });
+
+  it('shows the API its own words when it refuses the release', async () => {
+    const { component, api, toast } = page('Admin');
+    api.order = detail({ status: 'Resulted', ...owing(350) });
+    component.loadOrder();
+    api.releaseError = { error: { message: 'V-2026-0004 still owes 350.00.' } };
+
+    await component.releaseResults();
+
+    expect(toast.errors).toEqual(['V-2026-0004 still owes 350.00.']);
+  });
+
+  it('refuses to print a result sheet before the result is released', () => {
+    const { component, api, toast } = page();
+    api.order = detail({ status: 'Resulted', ...owing(0) });
+    component.loadOrder();
+
+    component.print();
+
+    expect(component.isPrinting).toBe(false);
+    expect(toast.errors).toEqual([
+      'Release the result first \u2014 the sheet is the released copy.',
+    ]);
   });
 
   it('builds the monogram from the name parts, not from the label', () => {

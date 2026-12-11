@@ -206,6 +206,18 @@ public class LabOrder
     /// Empty when the test was ordered on its own rather than as part of a panel.
     /// </summary>
     public string PanelName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// What this test was charged at when it was ordered.
+    ///
+    /// A snapshot, not a lookup. <see cref="LabTest.Price"/> is what the
+    /// catalogue asks today, and a visit from last month has to go on adding
+    /// up to what was collected for it then. It is also what lets a cancelled
+    /// test come off a total exactly, rather than at whatever the price has
+    /// since become.
+    /// </summary>
+    public decimal ChargedAmount { get; set; }
+
     public string SpecimenBarcode { get; set; } = string.Empty;
     public DateTime? CollectedAt { get; set; }
     public DateTime? ProcessedAt { get; set; }
@@ -267,6 +279,15 @@ public class Bill
     public decimal Change { get; set; }
     public string PaymentMethod { get; set; } = string.Empty;
     public string Status { get; set; } = "Pending";
+
+    /// <summary>
+    /// Who took the money, from the token rather than the request. Without it
+    /// a day's takings could be totalled but not attributed, so a shortfall
+    /// had no drawer to trace it back to.
+    /// </summary>
+    public int? TakenByUserId { get; set; }
+    public string TakenBy { get; set; } = string.Empty;
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -1440,6 +1461,10 @@ public class AuditLog
 public static class AuditEntities
 {
     public const string SoapNote = "SoapNote";
+
+    /// <summary>A diagnostic order — released while its visit still owed money.</summary>
+    public const string LabOrder = "LabOrder";
+
     public const string Patient = "Patient";
 
     /// <summary>A staff login account — who changed their own password.</summary>
@@ -1451,6 +1476,10 @@ public static class AuditEntities
 public static class AuditActions
 {
     public const string Created = "Created";
+
+    /// <summary>A rule was waived deliberately, by somebody entitled to waive it.</summary>
+    public const string Overridden = "Overridden";
+
     public const string Updated = "Updated";
     public const string Deleted = "Deleted";
 }

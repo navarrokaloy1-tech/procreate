@@ -439,3 +439,10 @@
     display: block;
   }
 }
+
+// The unpaid warning sits in the same strip as the release button, so it is
+// read in the same glance as the decision it bears on.
+.foot-balance {
+  color: var(--danger);
+  font-weight: 600;
+}
