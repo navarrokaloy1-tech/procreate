@@ -27,9 +27,19 @@ public static class PaymentAllocator
     /// The order money is spent in. Oldest first, so the tests a patient has
     /// been waiting on longest clear first, and so the same visit always
     /// splits the same way however often this runs.
+    ///
+    /// A test being added right now has no id yet - EF assigns one on save,
+    /// and the allocator runs before that. Sorting on the raw id would put the
+    /// unsaved order, at 0, ahead of every test already on the visit, and it
+    /// would take its share of money collected before it existed: the new test
+    /// would read as paid for and release, while the test the patient actually
+    /// paid for stayed behind the gate. So an order with no id sorts last,
+    /// which is where it belongs - it is the newest thing on the visit. The
+    /// sort is stable, so several added together keep the order they were
+    /// added in.
     /// </summary>
     private static IEnumerable<LabOrder> InSpendingOrder(IEnumerable<LabOrder> orders) =>
-        orders.Where(VisitCharges.IsChargeable).OrderBy(o => o.Id);
+        orders.Where(VisitCharges.IsChargeable).OrderBy(o => o.Id <= 0 ? int.MaxValue : o.Id);
 
     /// <summary>
     /// Spreads what the visit has collected across its live tests and parks
