@@ -33,7 +33,12 @@
   >
     <app-icon [name]="departmentIcon(department.name)" [size]="16"></app-icon>
     {{ department.name }}
-    <span class="hero-tabs__count" *ngIf="department.count > 0">{{ department.count }}</span>
+    <!--
+      The per-department tally is hidden for now. The counts are still
+      computed and still drive the table, so putting the badge back is
+      uncommenting this line.
+      <span class="hero-tabs__count" *ngIf="department.count > 0">{{ department.count }}</span>
+    -->
   </button>
 </div>
 
