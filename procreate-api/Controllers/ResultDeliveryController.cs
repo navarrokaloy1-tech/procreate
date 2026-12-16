@@ -1,5 +1,6 @@
 using System.Text;
 using ProCreateApi.Data;
+using ProCreateApi.Services.Billing;
 using ProCreateApi.Models;
 using ProCreateApi.Services.Clinic;
 using ProCreateApi.Services.Email;
@@ -87,7 +88,14 @@ public class ResultDeliveryController : ControllerBase
                 categoryName = o.LabTest.Category.Name,
                 releasedAt = o.ReleasedAt,
                 o.IsAbnormal,
-                resultKind = o.LabTest.Parameters.Count > 0 ? "parameters" : "narrative"
+                resultKind = o.LabTest.Parameters.Count > 0 ? "parameters" : "narrative",
+                // A released result can still owe money, if an administrator
+                // waived the gate to let it be read. It cannot be sent or
+                // printed until that is settled, so the picker is told which
+                // ones those are rather than letting them be ticked and then
+                // refusing the whole package.
+                charged = o.ChargedAmount,
+                paid = o.AmountPaid
             })
             .ToListAsync();
 
@@ -103,7 +111,9 @@ public class ResultDeliveryController : ControllerBase
                     : new List<string>(),
                 o.releasedAt,
                 o.IsAbnormal,
-                o.resultKind
+                o.resultKind,
+                balance = Math.Max(o.charged - o.paid, 0),
+                settled = o.paid >= o.charged
             })
             .ToList();
 
@@ -333,6 +343,22 @@ public class ResultDeliveryController : ControllerBase
             });
         }
 
+        // An administrator can waive the payment to let a result be read. The
+        // official sheet is a different thing: it is what the patient is
+        // handed and what a third party relies on, so it waits for the money
+        // whatever the waiver said.
+        if (!PaymentAllocator.IsPaidFor(order))
+        {
+            return Conflict(new
+            {
+                message = $"{order.LabTest.Name} still owes "
+                        + $"{PaymentAllocator.BalanceOf(order):N2}. "
+                        + "Take the payment at the cashier before printing the sheet.",
+                requiresPayment = true,
+                balance = PaymentAllocator.BalanceOf(order)
+            });
+        }
+
         var patient = order.Visit.Patient;
         var patientDto = new DeliveryPatientDto(
             patient.Id, patient.PatientCode,
@@ -509,6 +535,28 @@ public class ResultDeliveryController : ControllerBase
             return Fail(BadRequest(new
             {
                 message = "One of the selected results is not released, or does not belong to this patient."
+            }));
+        }
+
+        // Release is where the money is checked, but an administrator may
+        // waive it and let a result out with a balance still on it. The
+        // waiver covers the clinician reading the result; it does not cover
+        // handing the patient the official sheet or mailing it to them. So
+        // the money is checked again here, at the point the document leaves
+        // the clinic.
+        var unpaid = orders.Where(o => !PaymentAllocator.IsPaidFor(o)).ToList();
+        if (unpaid.Count > 0)
+        {
+            return Fail(Conflict(new
+            {
+                message = unpaid.Count == 1
+                    ? $"{unpaid[0].LabTest.Name} still owes "
+                        + $"{PaymentAllocator.BalanceOf(unpaid[0]):N2}. "
+                        + "Take the payment at the cashier before sending or printing it."
+                    : $"{unpaid.Count} of the selected results have not been paid for. "
+                        + "Take the payment at the cashier before sending or printing them.",
+                requiresPayment = true,
+                unpaidOrderIds = unpaid.Select(o => o.Id).ToList()
             }));
         }
 

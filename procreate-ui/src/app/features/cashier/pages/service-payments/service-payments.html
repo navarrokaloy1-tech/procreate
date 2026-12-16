@@ -1,0 +1,330 @@
+<section class="page-hero">
+  <div class="page-hero__row">
+    <div class="page-hero__title-group">
+      <h1>Service Payments</h1>
+      <p class="page-hero__sub">
+        Everything a patient was given on one consultation, and what has been paid for.
+      </p>
+    </div>
+  </div>
+</section>
+
+<div class="alert alert-danger" *ngIf="errorMessage">{{ errorMessage }}</div>
+
+<div class="payments-layout">
+  <!-- ------------------------------------------------------------------ -->
+  <!-- Who is at the counter                                               -->
+  <!-- ------------------------------------------------------------------ -->
+  <div class="card payments-list">
+    <div class="card-head">
+      <div class="search-field">
+        <app-icon name="search" [size]="15"></app-icon>
+        <input
+          type="search"
+          class="form-control"
+          placeholder="Patient name, patient no. or consultation no."
+          [(ngModel)]="query"
+          (keyup.enter)="onSearch()"
+          aria-label="Find a consultation"
+        />
+      </div>
+
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm"
+        (click)="toggleSettled()"
+        [class.active]="showSettled"
+      >
+        {{ showSettled ? 'All consultations' : 'Still owing' }}
+      </button>
+    </div>
+
+    <div class="loading-state" *ngIf="isLoading">
+      <div class="spinner"></div>
+      <p>Loading…</p>
+    </div>
+
+    <ng-container *ngIf="!isLoading">
+      <ul class="visit-list" *ngIf="visits.length > 0; else noVisits">
+        <li *ngFor="let visit of visits">
+          <button
+            type="button"
+            class="visit-list__item"
+            [class.active]="selected?.id === visit.id"
+            (click)="select(visit)"
+          >
+            <span class="visit-list__name">{{ visit.patientName }}</span>
+            <span class="visit-list__meta">
+              {{ visit.visitCode }} &middot; {{ visit.visitDate | date: 'MMM d, y' }}
+            </span>
+            <span class="visit-list__foot">
+              <span class="status-badge" [ngClass]="statusClass(visit.paymentStatus)">
+                {{ visit.paymentStatus }}
+              </span>
+              <span class="visit-list__balance" *ngIf="visit.balance > 0">
+                {{ peso(visit.balance) }} owing
+              </span>
+            </span>
+          </button>
+        </li>
+      </ul>
+
+      <ng-template #noVisits>
+        <div class="empty-state">
+          <p class="text-muted">
+            {{ showSettled ? 'No consultations match that.' : 'Nothing is owing right now.' }}
+          </p>
+        </div>
+      </ng-template>
+    </ng-container>
+  </div>
+
+  <!-- ------------------------------------------------------------------ -->
+  <!-- What they owe for                                                   -->
+  <!-- ------------------------------------------------------------------ -->
+  <div class="card payments-detail" *ngIf="selected; else noSelection">
+    <div class="card-head card-head--stacked">
+      <div>
+        <h2 class="card-title">{{ selected.patientName }}</h2>
+        <p class="card-sub">
+          {{ selected.visitCode }} &middot; {{ selected.visitDate | date: 'MMMM d, y' }}
+          <span *ngIf="selected.purpose"> &middot; {{ selected.purpose }}</span>
+        </p>
+      </div>
+      <span class="status-badge" [ngClass]="statusClass(selected.paymentStatus)">
+        {{ selected.paymentStatus }}
+      </span>
+    </div>
+
+    <div class="data-table-scroll">
+      <table class="data-table charge-table">
+        <thead>
+          <tr>
+            <th class="charge-table__tick">
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs"
+                (click)="pickAllUnpaid()"
+                [disabled]="unpaidLines.length === 0"
+                title="Tick everything still owing"
+              >
+                All
+              </button>
+            </th>
+            <th>Service</th>
+            <th>Line</th>
+            <th class="num">Charge</th>
+            <th class="num">Paid</th>
+            <th class="num">Balance</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            *ngFor="let line of selected.lines"
+            [class.is-settled]="line.settled"
+            [class.is-picked]="isPicked(line)"
+          >
+            <td class="charge-table__tick">
+              <input
+                type="checkbox"
+                [checked]="isPicked(line)"
+                [disabled]="line.settled"
+                (change)="togglePick(line)"
+                [attr.aria-label]="'Pay for ' + line.description"
+              />
+            </td>
+            <td class="fw-semibold">{{ line.description }}</td>
+            <td class="text-muted">{{ lineKindLabel(line) }}</td>
+            <td class="num">{{ peso(line.charged) }}</td>
+            <td class="num">{{ peso(line.paid) }}</td>
+            <td class="num" [class.owing]="line.balance > 0">{{ peso(line.balance) }}</td>
+            <td>
+              <span
+                class="status-badge"
+                [ngClass]="line.settled ? 'status-badge--success' : 'status-badge--danger'"
+              >
+                {{ line.settled ? 'Paid' : 'Unpaid' }}
+              </span>
+            </td>
+            <td class="charge-table__actions">
+              <button
+                type="button"
+                class="table-actions__btn table-actions__btn--danger"
+                *ngIf="line.kind === 'service'"
+                (click)="removeCharge(line)"
+                [disabled]="isSaving"
+                [attr.aria-label]="'Take ' + line.description + ' off'"
+                title="Take this charge off"
+              >
+                <app-icon name="x" [size]="15"></app-icon>
+              </button>
+            </td>
+          </tr>
+
+          <tr *ngIf="selected.lines.length === 0">
+            <td colspan="8" class="text-muted text-center">
+              Nothing has been charged on this consultation yet.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Charges that were taken off. Kept visible: money may have been
+         collected against one, and it is now sitting as credit. -->
+    <div class="card-body cancelled-lines" *ngIf="selected.cancelledLines.length > 0">
+      <h3 class="section-label">Taken off</h3>
+      <p class="text-muted" *ngFor="let line of selected.cancelledLines">
+        {{ line.description }} — {{ peso(line.charged) }}
+      </p>
+    </div>
+
+    <!-- --------------------------------------------------------------- -->
+    <!-- Charge for a service                                             -->
+    <!-- --------------------------------------------------------------- -->
+    <div class="card-body add-charge">
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm"
+        *ngIf="!isAddingCharge"
+        (click)="startAddCharge()"
+      >
+        <app-icon name="plus" [size]="15"></app-icon>
+        Charge for a service
+      </button>
+
+      <div class="add-charge__form" *ngIf="isAddingCharge">
+        <div class="add-charge__field">
+          <label class="form-label" for="newService">Service</label>
+          <select
+            id="newService"
+            class="form-control"
+            [(ngModel)]="newChargeServiceId"
+            (ngModelChange)="onServiceChange()"
+          >
+            <option [ngValue]="null">Choose a service…</option>
+            <option *ngFor="let service of services" [ngValue]="service.id">
+              {{ service.name }} ({{ service.category }}) — {{ peso(service.price) }}
+            </option>
+          </select>
+        </div>
+
+        <div class="add-charge__field add-charge__field--amount">
+          <label class="form-label" for="newAmount">Amount</label>
+          <input
+            id="newAmount"
+            type="number"
+            min="0"
+            step="0.01"
+            class="form-control"
+            [(ngModel)]="newChargeAmount"
+          />
+        </div>
+
+        <div class="add-charge__actions">
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            (click)="addCharge()"
+            [disabled]="isSaving || newChargeServiceId === null"
+          >
+            Add
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" (click)="cancelAddCharge()">
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- --------------------------------------------------------------- -->
+    <!-- Take the payment                                                 -->
+    <!-- --------------------------------------------------------------- -->
+    <div class="card-body take-payment">
+      <div class="take-payment__summary">
+        <div class="take-payment__figure">
+          <span class="take-payment__label">Consultation owes</span>
+          <strong>{{ peso(selected.balance) }}</strong>
+        </div>
+        <div class="take-payment__figure" *ngIf="selected.credit > 0">
+          <span class="take-payment__label">Credit held</span>
+          <strong>{{ peso(selected.credit) }}</strong>
+        </div>
+        <div class="take-payment__figure take-payment__figure--picked">
+          <span class="take-payment__label">
+            Ticked ({{ pickedCount }})
+          </span>
+          <strong>{{ peso(pickedTotal) }}</strong>
+        </div>
+      </div>
+
+      <div class="take-payment__fields">
+        <div class="take-payment__field">
+          <label class="form-label" for="tendered">Amount received</label>
+          <input
+            id="tendered"
+            type="number"
+            min="0"
+            step="0.01"
+            class="form-control"
+            [(ngModel)]="amountTendered"
+          />
+        </div>
+
+        <div class="take-payment__field">
+          <label class="form-label" for="discount">Discount</label>
+          <input
+            id="discount"
+            type="number"
+            min="0"
+            step="0.01"
+            class="form-control"
+            [(ngModel)]="discount"
+          />
+        </div>
+
+        <div class="take-payment__field">
+          <label class="form-label" for="method">Method</label>
+          <select id="method" class="form-control" [(ngModel)]="paymentMethod">
+            <option *ngFor="let method of paymentMethods" [ngValue]="method">
+              {{ method }}
+            </option>
+          </select>
+        </div>
+
+        <div class="take-payment__field take-payment__change">
+          <span class="form-label">Change</span>
+          <strong>{{ peso(change) }}</strong>
+        </div>
+      </div>
+
+      <div class="take-payment__foot">
+        <p class="text-muted" *ngIf="pickedCount === 0">
+          Tick what the payment is for. A result is only released once the test it
+          belongs to has been paid for, so which lines a payment settles matters.
+        </p>
+
+        <button
+          type="button"
+          class="btn btn-primary"
+          (click)="takePayment()"
+          [disabled]="!canTakePayment"
+        >
+          <app-icon name="cashier" [size]="16"></app-icon>
+          {{ isSaving ? 'Taking payment…' : 'Take payment' }}
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <ng-template #noSelection>
+    <div class="card payments-detail payments-detail--empty">
+      <div class="empty-state">
+        <app-icon name="cashier" [size]="32"></app-icon>
+        <p class="text-muted">Pick a consultation to see what it owes for.</p>
+      </div>
+    </div>
+  </ng-template>
+</div>

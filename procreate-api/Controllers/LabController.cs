@@ -508,8 +508,12 @@ public class LabController : ControllerBase
         // A cancelled test is not charged for. It used to stay on the visit's
         // total, so the patient still owed for work that was never done — and
         // the balance that the release gate reads would have been wrong.
+        // Both kinds of charge, fetched rather than navigated: the visit was
+        // loaded through the order, so its service charges are not on it.
         var siblings = await _db.LabOrders.Where(o => o.VisitId == order.VisitId).ToListAsync();
-        VisitCharges.Recompute(order.Visit, siblings);
+        var services = await _db.VisitCharges.Where(c => c.VisitId == order.VisitId).ToListAsync();
+        VisitCharges.Recompute(
+            order.Visit, siblings.Cast<IChargeLine>().Concat(services).ToList());
 
         await _db.SaveChangesAsync();
 

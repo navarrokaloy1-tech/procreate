@@ -18,6 +18,7 @@ public class AppDbContext : DbContext
     public DbSet<TestPanelItem> TestPanelItems => Set<TestPanelItem>();
     public DbSet<Bill> Bills => Set<Bill>();
     public DbSet<BillItem> BillItems => Set<BillItem>();
+    public DbSet<VisitCharge> VisitCharges => Set<VisitCharge>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<Order> Orders => Set<Order>();
@@ -332,8 +333,35 @@ public class AppDbContext : DbContext
             .HasForeignKey(i => i.LabOrderId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // Same for the service a line paid for: cancelling a consultation
+        // fee must not take the receipt for it with it.
+        modelBuilder.Entity<BillItem>()
+            .HasOne(i => i.VisitCharge)
+            .WithMany()
+            .HasForeignKey(i => i.VisitChargeId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         modelBuilder.Entity<BillItem>().HasIndex(i => i.BillId);
         modelBuilder.Entity<BillItem>().HasIndex(i => i.LabOrderId);
+        modelBuilder.Entity<BillItem>().HasIndex(i => i.VisitChargeId);
+
+        // A service charge belongs to its visit and goes with it. The
+        // catalogue service it came from does not: retiring a service must
+        // leave every visit that was charged for it standing, which is why
+        // the line carries its own description and price.
+        modelBuilder.Entity<VisitCharge>()
+            .HasOne(c => c.Visit)
+            .WithMany(v => v.Charges)
+            .HasForeignKey(c => c.VisitId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<VisitCharge>()
+            .HasOne(c => c.Product)
+            .WithMany()
+            .HasForeignKey(c => c.ProductId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<VisitCharge>().HasIndex(c => c.VisitId);
 
         modelBuilder.Entity<LabOrderImage>()
             .HasOne(i => i.LabOrder)

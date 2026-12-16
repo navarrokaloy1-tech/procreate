@@ -104,7 +104,90 @@ public class Visit
     public string PaymentStatus { get; set; } = "Unpaid";
     public string PaymentMethod { get; set; } = string.Empty;
     public List<LabOrder> LabOrders { get; set; } = new();
+
+    /// <summary>
+    /// What the patient owes for that is not a test: the consultation itself,
+    /// a procedure fee, anything else off the services list. A visit's total
+    /// used to be the sum of its tests alone, so a consultation was free of
+    /// charge as far as the system was concerned and the cashier had nothing
+    /// to take payment against.
+    /// </summary>
+    public List<VisitCharge> Charges { get; set; } = new();
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>
+/// One billable line on a visit that is not a lab order - a consultation fee,
+/// a procedure, a vaccination, anything on the services list.
+///
+/// It carries the same two figures a test does, what it was charged at and
+/// what has been collected against it, so the cashier's screen and the
+/// payment gate can treat a consultation and a CBC the same way.
+/// </summary>
+public class VisitCharge : IChargeLine
+{
+    public int Id { get; set; }
+
+    public int VisitId { get; set; }
+    public Visit Visit { get; set; } = null!;
+
+    /// <summary>The catalogue service this came from, when it came from one.</summary>
+    public int? ProductId { get; set; }
+    public Product? Product { get; set; }
+
+    /// <summary>
+    /// What the line says on the receipt, snapshotted when it was added. The
+    /// service may be renamed or retired later; a receipt written last month
+    /// has to go on reading the way it was handed over.
+    /// </summary>
+    public string Description { get; set; } = string.Empty;
+
+    /// <summary>What it was charged at when it was added. A snapshot, like a test's.</summary>
+    public decimal ChargedAmount { get; set; }
+
+    /// <summary>What has been collected against this line.</summary>
+    public decimal AmountPaid { get; set; }
+
+    public DateTime? CancelledAt { get; set; }
+    public string CancelledBy { get; set; } = string.Empty;
+    public string CancelReason { get; set; } = string.Empty;
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string CreatedBy { get; set; } = string.Empty;
+
+    bool IChargeLine.IsCancelled => CancelledAt is not null;
+    string IChargeLine.LineDescription => Description;
+    string IChargeLine.Kind => ChargeKinds.Service;
+}
+
+/// <summary>
+/// The two kinds of thing a patient can be charged for on one visit: a test
+/// the lab performs, and a service the clinic bills for directly. The cashier
+/// screen, the allocator and a receipt line all have to name which is which.
+/// </summary>
+public static class ChargeKinds
+{
+    public const string Test = "test";
+    public const string Service = "service";
+}
+
+/// <summary>
+/// What the money machinery needs of a charge, whichever kind it is. Both
+/// <see cref="LabOrder"/> and <see cref="VisitCharge"/> implement it, so the
+/// allocator, the totals and the cashier's screen are written once rather
+/// than once per kind.
+/// </summary>
+public interface IChargeLine
+{
+    int Id { get; }
+    decimal ChargedAmount { get; }
+    decimal AmountPaid { get; set; }
+    bool IsCancelled { get; }
+    string LineDescription { get; }
+
+    /// <summary>See <see cref="ChargeKinds"/>.</summary>
+    string Kind { get; }
 }
 
 public class TestCategory
@@ -202,7 +285,7 @@ public class TestPanelItem
     public LabTest LabTest { get; set; } = null!;
 }
 
-public class LabOrder
+public class LabOrder : IChargeLine
 {
     public int Id { get; set; }
     public int VisitId { get; set; }
@@ -290,6 +373,16 @@ public class LabOrder
     public string ReportRemarks { get; set; } = string.Empty;
 
     public List<LabResult> Results { get; set; } = new();
+
+    // A test is a charge like any other as far as the money is concerned.
+    // "Cancelled" is carried in two places on an order - the stamp and the
+    // status - and either one means the same thing here.
+    bool IChargeLine.IsCancelled =>
+        CancelledAt is not null ||
+        string.Equals(Status, "Cancelled", StringComparison.OrdinalIgnoreCase);
+    string IChargeLine.LineDescription => LabTest?.Name ?? string.Empty;
+    string IChargeLine.Kind => ChargeKinds.Test;
+
     // LIS integration fields
     public string? LisStatus { get; set; }         // null | Sent | Acknowledged | Failed
     public string? LisOrderId { get; set; }        // filler order number echoed back by LIS
@@ -354,12 +447,20 @@ public class BillItem
     public int BillId { get; set; }
     public Bill Bill { get; set; } = null!;
 
-    public int LabOrderId { get; set; }
-    public LabOrder LabOrder { get; set; } = null!;
+    /// <summary>
+    /// What this line paid for. Exactly one of the two is set: a receipt line
+    /// is either against a test or against a service, never both and never
+    /// neither.
+    /// </summary>
+    public int? LabOrderId { get; set; }
+    public LabOrder? LabOrder { get; set; }
+
+    public int? VisitChargeId { get; set; }
+    public VisitCharge? VisitCharge { get; set; }
 
     /// <summary>
-    /// The test's name as it stood when the payment was taken, so an old
-    /// receipt still reads the way it was printed after the catalogue moves on.
+    /// The name as it stood when the payment was taken, so an old receipt
+    /// still reads the way it was printed after the catalogue moves on.
     /// </summary>
     public string Description { get; set; } = string.Empty;
 
@@ -1602,6 +1703,9 @@ public static class AuditEntities
     /// <summary>A staff login account — who changed their own password.</summary>
     public const string UserAccount = "User";
     public const string DoctorDayOff = "DoctorDayOff";
+
+    /// <summary>A service charge on a visit — taken off after money had been collected against it.</summary>
+    public const string VisitCharge = "VisitCharge";
     public const string LabOrderImage = "LabOrderImage";
 }
 

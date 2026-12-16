@@ -81,7 +81,7 @@ public class ProcedureOrdering
         allOrders.Add(order);
 
         _db.LabOrders.Add(order);
-        VisitCharges.Recompute(visit, allOrders);
+        VisitCharges.RecomputeOrders(visit, allOrders);
 
         return order;
     }
@@ -98,6 +98,7 @@ public class ProcedureOrdering
 
         var visit = await _db.Visits
             .Include(v => v.LabOrders)
+            .Include(v => v.Charges)
             .FirstOrDefaultAsync(v => v.PatientId == appointment.PatientId
                                    && v.VisitDate.Date == day
                                    && v.Status != "Cancelled");

@@ -108,7 +108,13 @@ export class SidebarComponent implements OnInit, OnDestroy {
       return [
         {
           label: 'Clinic Operations',
-          items: [{ label: 'Cashier Desk', route: '/app/cashier', icon: 'cashier' }]
+          items: [
+            { label: 'Cashier Desk', route: '/app/cashier', icon: 'cashier' },
+            // Where what a patient owes is settled service by service. The
+            // desk registers them and orders their tests; this is where the
+            // money against each of those is taken.
+            { label: 'Service Payments', route: '/app/cashier/payments', icon: 'credit-card' }
+          ]
         }
         // Hidden until the Billing & Orders scope is confirmed. Routes and
         // features are untouched — uncomment to bring the section back.

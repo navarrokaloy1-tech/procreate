@@ -41,6 +41,15 @@ interface AvailableResult {
   releasedAt: string;
   isAbnormal: boolean;
   resultKind: string;
+
+  /**
+   * A released result can still owe money: an administrator may waive the
+   * gate so a clinician can read it. That waiver does not extend to handing
+   * the sheet to the patient or mailing it, so an unsettled result cannot be
+   * picked here. The API refuses it too.
+   */
+  settled: boolean;
+  balance: number;
 }
 
 interface AvailableDocument {
@@ -291,7 +300,30 @@ export class ResultDeliveryComponent implements OnInit, OnChanges {
     return groups;
   }
 
+  /** Whether this result may be sent or printed at all. */
+  isLabBlocked(result: AvailableResult): boolean {
+    return result.settled === false;
+  }
+
+  blockedReason(result: AvailableResult): string {
+    return (
+      `${result.label} has not been paid for — ` +
+      `${this.peso(result.balance ?? 0)} outstanding. ` +
+      'Take the payment at the cashier first.'
+    );
+  }
+
+  peso(amount: number): string {
+    return `₱${(amount ?? 0).toLocaleString('en-PH', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  }
+
   toggleLab(id: number): void {
+    const result = this.labResults.find((r) => r.id === id);
+    if (result && this.isLabBlocked(result)) return;
+
     if (this.selectedLab.has(id)) this.selectedLab.delete(id);
     else this.selectedLab.add(id);
   }
@@ -311,6 +343,9 @@ export class ResultDeliveryComponent implements OnInit, OnChanges {
 
   /** Select or clear every result in a category at once. */
   toggleCategory(group: { results: AvailableResult[] }): void {
+    // Ticking a whole department must not quietly pick up the one result in
+    // it that has not been paid for.
+    group = { results: group.results.filter((r) => !this.isLabBlocked(r)) };
     const all = this.categoryAllSelected(group);
     for (const r of group.results) {
       if (all) this.selectedLab.delete(r.id);

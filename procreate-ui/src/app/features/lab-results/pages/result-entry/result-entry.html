@@ -28,7 +28,13 @@
     </div>
 
     <div class="page-hero__actions" *ngIf="order">
-      <button type="button" class="btn btn-hero" (click)="print()">
+      <button
+        type="button"
+        class="btn btn-hero"
+        (click)="print()"
+        [disabled]="isPrinting || !order.releasedAt || printBlocked"
+        [title]="!order.releasedAt || printBlocked ? printBlockedReason : 'Print the result sheet'"
+      >
         <app-icon name="printer" [size]="16"></app-icon>
         Print
       </button>
@@ -334,7 +340,13 @@
              been paid for without leaving the screen for the cashier. -->
         <span class="info-card__foot-note foot-balance" *ngIf="!isReadOnly && wouldWaive">
           <app-icon name="alert-triangle" [size]="14"></app-icon>
-          Unpaid — {{ peso(balance) }} outstanding on this test.
+          <ng-container *ngIf="releaseBlocked; else mayWaive">
+            Unpaid — {{ peso(balance) }} outstanding. Take the payment at the
+            cashier before releasing this result.
+          </ng-container>
+          <ng-template #mayWaive>
+            Unpaid — {{ peso(balance) }} outstanding on this test.
+          </ng-template>
         </span>
 
         <!-- Paid for, but the patient still owes on other tests. The sheet can
@@ -360,7 +372,12 @@
           type="button"
           class="btn btn-success"
           (click)="releaseResults()"
-          [disabled]="isReleasing || !canRelease"
+          [disabled]="isReleasing || !canRelease || releaseBlocked"
+          [title]="
+            releaseBlocked
+              ? 'This test has not been paid for.'
+              : 'Finalise and release this result'
+          "
         >
           <app-icon name="check" [size]="16"></app-icon>
           {{ isReleasing ? 'Releasing...' : wouldWaive ? 'Release unpaid' : 'Release' }}

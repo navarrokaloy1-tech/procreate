@@ -3,102 +3,167 @@ using ProCreateApi.Models;
 namespace ProCreateApi.Services.Billing;
 
 /// <summary>
-/// Decides which test a peso belongs to.
+/// Decides which service a peso belongs to.
 ///
 /// A bill used to record a lump sum against a visit and nothing else, so the
 /// only question the system could answer was "is this visit settled?". That is
 /// not the question anyone asks at the counter. They ask whether the CBC in
-/// front of them has been paid for, and on a visit carrying four tests and one
-/// part-payment there was no answer: the gate either held every result back or
-/// let them all go.
+/// front of them has been paid for, and on a visit carrying four charges and
+/// one part-payment there was no answer: the gate either held every result
+/// back or let them all go.
 ///
-/// So the money is spread over the visit's live tests, oldest first, and each
-/// order carries its own share. Nothing here is a second record of what was
-/// collected — <see cref="Visit.AmountPaid"/> remains the only account of that,
-/// and every share is re-derived from it. That is deliberate. A stored split
-/// kept alongside the total is a second truth, and the two drift the first time
-/// a test is cancelled; re-deriving cannot drift, and it also means a
-/// cancelled test's money moves to the tests still standing by itself rather
-/// than needing a refund path nobody would remember to call.
+/// So each charge carries what has been collected against it, and that figure
+/// is the record. It used to be re-derived from <see cref="Visit.AmountPaid"/>
+/// on every recompute, oldest charge first, which could not drift but also
+/// could not be directed: the cashier had no way to say "this payment is for
+/// the ultrasound, not the consultation". Now the cashier says which lines a
+/// payment settles and the line keeps it, with the visit's own total rolled up
+/// from its lines rather than the other way round. There is still one account
+/// of what was collected - it just lives a level down.
+///
+/// Money on a visit that no live charge is carrying becomes
+/// <see cref="Visit.UnallocatedCredit"/>: paid in advance, or freed when a
+/// charge that had been paid for was cancelled. It is spent on the next charge
+/// added before any new money is asked for, so a cancellation never quietly
+/// becomes a second charge.
 /// </summary>
 public static class PaymentAllocator
 {
     /// <summary>
-    /// The order money is spent in. Oldest first, so the tests a patient has
-    /// been waiting on longest clear first, and so the same visit always
-    /// splits the same way however often this runs.
+    /// Every live charge on a visit, oldest first. Ties between a test and a
+    /// service sharing an id are broken by putting the test first, so the
+    /// order is the same every time it is worked out.
     ///
-    /// A test being added right now has no id yet - EF assigns one on save,
-    /// and the allocator runs before that. Sorting on the raw id would put the
-    /// unsaved order, at 0, ahead of every test already on the visit, and it
-    /// would take its share of money collected before it existed: the new test
-    /// would read as paid for and release, while the test the patient actually
-    /// paid for stayed behind the gate. So an order with no id sorts last,
-    /// which is where it belongs - it is the newest thing on the visit. The
-    /// sort is stable, so several added together keep the order they were
-    /// added in.
+    /// A charge being added right now has no id yet - EF assigns one on save,
+    /// and this runs before that. Sorting on the raw id would put the unsaved
+    /// line, at 0, ahead of everything already on the visit, and it would take
+    /// credit that belonged to an older charge.
     /// </summary>
-    private static IEnumerable<LabOrder> InSpendingOrder(IEnumerable<LabOrder> orders) =>
-        orders.Where(VisitCharges.IsChargeable).OrderBy(o => o.Id <= 0 ? int.MaxValue : o.Id);
+    public static IEnumerable<IChargeLine> InSpendingOrder(IEnumerable<IChargeLine> lines) =>
+        lines
+            .Where(l => !l.IsCancelled)
+            .OrderBy(l => l.Id <= 0 ? int.MaxValue : l.Id)
+            .ThenBy(l => l.Kind == ChargeKinds.Test ? 0 : 1);
+
+    /// <summary>Whether this one charge has been paid for in full.</summary>
+    public static bool IsPaidFor(IChargeLine line) => line.AmountPaid >= line.ChargedAmount;
+
+    /// <summary>What this one charge still owes; never negative.</summary>
+    public static decimal BalanceOf(IChargeLine line) =>
+        Math.Max(line.ChargedAmount - line.AmountPaid, 0);
 
     /// <summary>
-    /// Spreads what the visit has collected across its live tests and parks
-    /// whatever is left over as credit.
+    /// Puts a payment against the lines it was taken for, in the order the
+    /// cashier picked them, and parks whatever is left as credit.
     ///
-    /// <paramref name="allOrders"/> must be every order on the visit. A short
-    /// list would hand the tests left out of it a share of nothing and then
-    /// report their money as unallocated credit.
+    /// A line is never paid beyond its balance: tendering 1,000 for a 600
+    /// consultation settles the consultation and the other 400 goes on to the
+    /// next line the cashier picked, or to credit. That is what stops an
+    /// overpayment on one line from making it look as though more work had
+    /// been bought than was.
     /// </summary>
-    public static void Reallocate(Visit visit, IReadOnlyCollection<LabOrder> allOrders)
+    /// <param name="chosen">
+    /// The lines this payment is for, in the order they should be settled. An
+    /// empty list means the payment was not directed at anything in
+    /// particular, and it falls through to <paramref name="fallback"/>.
+    /// </param>
+    /// <param name="fallback">
+    /// Where undirected money goes - every live line, oldest first. This is
+    /// the old behaviour, kept for callers that take a lump sum against a
+    /// whole visit.
+    /// </param>
+    /// <returns>What could not be put against any line, now sitting as credit.</returns>
+    public static decimal Apply(
+        decimal amount,
+        IReadOnlyList<IChargeLine> chosen,
+        IEnumerable<IChargeLine> fallback)
     {
-        var pot = visit.AmountPaid;
+        var pot = amount;
 
-        foreach (var order in InSpendingOrder(allOrders))
+        foreach (var line in chosen.Concat(InSpendingOrder(fallback)).Distinct())
         {
-            var share = Math.Min(pot, order.ChargedAmount);
-            order.AmountPaid = share;
+            if (pot <= 0) break;
+            if (line.IsCancelled) continue;
+
+            var share = Math.Min(pot, BalanceOf(line));
+            line.AmountPaid += share;
             pot -= share;
         }
 
-        // A cancelled test holds nothing. Its money is not lost - it falls
-        // through to the tests still standing, or to credit below.
-        foreach (var order in allOrders.Where(o => !VisitCharges.IsChargeable(o)))
-            order.AmountPaid = 0;
-
-        visit.UnallocatedCredit = pot;
+        return pot;
     }
 
-    /// <summary>Whether this one test has been paid for in full.</summary>
-    public static bool IsPaidFor(LabOrder order) =>
-        order.AmountPaid >= order.ChargedAmount;
-
-    /// <summary>What this one test still owes; never negative.</summary>
-    public static decimal BalanceOf(LabOrder order) =>
-        Math.Max(order.ChargedAmount - order.AmountPaid, 0);
+    /// <summary>
+    /// Spends a visit's credit on what it owes for, oldest charge first.
+    ///
+    /// Called whenever a charge is added: money already collected has to reach
+    /// the new work before the patient is asked for more, or cancelling a test
+    /// and ordering its replacement would charge for the same thing twice.
+    /// </summary>
+    public static void SpendCredit(Visit visit, IEnumerable<IChargeLine> lines)
+    {
+        if (visit.UnallocatedCredit <= 0) return;
+        visit.UnallocatedCredit = Apply(visit.UnallocatedCredit, Array.Empty<IChargeLine>(), lines);
+    }
 
     /// <summary>
-    /// The lines for a receipt: what each test's share grew by when this
-    /// payment landed. Tests the payment did not reach are left out, so a
-    /// receipt lists what was actually bought rather than every test on the
+    /// Takes a cancelled charge's money back off it and hands it to the visit
+    /// as credit, where the next charge will pick it up. Without this, money
+    /// collected for a test that was never performed would sit on the
+    /// cancelled row, counted as neither spent nor available.
+    /// </summary>
+    public static void ReleaseToCredit(Visit visit, IChargeLine cancelled)
+    {
+        if (cancelled.AmountPaid <= 0) return;
+
+        visit.UnallocatedCredit += cancelled.AmountPaid;
+        cancelled.AmountPaid = 0;
+    }
+
+    /// <summary>
+    /// Re-states the visit from its lines: what it is owed for, what has been
+    /// collected, and where that leaves it.
+    ///
+    /// <paramref name="allLines"/> must be every charge on the visit. A short
+    /// list would quietly write off the ones left out of it.
+    /// </summary>
+    public static void Rollup(Visit visit, IReadOnlyCollection<IChargeLine> allLines)
+    {
+        // A cancelled line holds no money and is owed nothing.
+        foreach (var line in allLines.Where(l => l.IsCancelled))
+            ReleaseToCredit(visit, line);
+
+        var live = allLines.Where(l => !l.IsCancelled).ToList();
+
+        visit.TotalAmount = live.Sum(l => l.ChargedAmount);
+        visit.AmountPaid = live.Sum(l => l.AmountPaid) + visit.UnallocatedCredit;
+        visit.PaymentStatus = VisitCharges.StatusFor(visit.TotalAmount, visit.AmountPaid);
+    }
+
+    /// <summary>
+    /// The lines for a receipt: what each charge's paid figure grew by when
+    /// this payment landed. Charges the payment did not reach are left out, so
+    /// a receipt lists what was actually bought rather than everything on the
     /// visit.
     /// </summary>
     public static List<BillItem> LinesFor(
-        IReadOnlyCollection<LabOrder> allOrders,
-        IReadOnlyDictionary<int, decimal> paidBefore)
+        IReadOnlyCollection<IChargeLine> allLines,
+        IReadOnlyDictionary<(string Kind, int Id), decimal> paidBefore)
     {
         var lines = new List<BillItem>();
 
-        foreach (var order in InSpendingOrder(allOrders))
+        foreach (var line in InSpendingOrder(allLines))
         {
-            var before = paidBefore.TryGetValue(order.Id, out var p) ? p : 0;
-            var delta = order.AmountPaid - before;
+            var before = paidBefore.TryGetValue((line.Kind, line.Id), out var p) ? p : 0;
+            var delta = line.AmountPaid - before;
             if (delta <= 0) continue;
 
             lines.Add(new BillItem
             {
-                LabOrderId = order.Id,
-                Description = order.LabTest?.Name ?? string.Empty,
-                Amount = order.ChargedAmount,
+                LabOrderId = line is LabOrder order ? order.Id : null,
+                VisitChargeId = line is VisitCharge charge ? charge.Id : null,
+                Description = line.LineDescription,
+                Amount = line.ChargedAmount,
                 AmountPaid = delta
             });
         }
@@ -107,9 +172,11 @@ public static class PaymentAllocator
     }
 
     /// <summary>
-    /// What each order had been paid before a payment is applied, for working
-    /// out the receipt lines afterwards.
+    /// What each charge had been paid before a payment is applied, for working
+    /// out the receipt lines afterwards. Keyed by kind as well as id, because
+    /// a test and a service can share one.
     /// </summary>
-    public static Dictionary<int, decimal> Snapshot(IEnumerable<LabOrder> orders) =>
-        orders.ToDictionary(o => o.Id, o => o.AmountPaid);
+    public static Dictionary<(string Kind, int Id), decimal> Snapshot(
+        IEnumerable<IChargeLine> lines) =>
+        lines.ToDictionary(l => (l.Kind, l.Id), l => l.AmountPaid);
 }

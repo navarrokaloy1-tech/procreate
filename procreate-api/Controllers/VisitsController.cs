@@ -150,7 +150,7 @@ public class VisitsController : ControllerBase
         // EF puts a new order on that collection itself once the visit is
         // tracked, so adding it a second time by hand counted every new test
         // twice and inflated the total.
-        VisitCharges.Recompute(visit, created);
+        VisitCharges.RecomputeOrders(visit, created);
 
         await DeductSuppliesForTestsAsync(req.TestIds, visit.VisitCode);
         await _db.SaveChangesAsync();
@@ -186,6 +186,7 @@ public class VisitsController : ControllerBase
     {
         var visit = await _db.Visits
             .Include(v => v.LabOrders)
+            .Include(v => v.Charges)
             .FirstOrDefaultAsync(v => v.Id == id);
 
         if (visit is null) return NotFound();
@@ -233,7 +234,7 @@ public class VisitsController : ControllerBase
         // Adding billable work can un-settle a previously paid visit, and any
         // credit the visit is holding is spent on the new tests before more
         // money is asked for.
-        VisitCharges.Recompute(visit, before.Concat(added).ToList());
+        VisitCharges.RecomputeOrders(visit, before.Concat(added).ToList());
 
         await DeductSuppliesForTestsAsync(added.Select(o => o.LabTestId), visit.VisitCode);
         await _db.SaveChangesAsync();
@@ -271,7 +272,10 @@ public class VisitsController : ControllerBase
             });
         }
 
-        var visit = await _db.Visits.Include(v => v.LabOrders).FirstOrDefaultAsync(v => v.Id == id);
+        var visit = await _db.Visits
+            .Include(v => v.LabOrders)
+            .Include(v => v.Charges)
+            .FirstOrDefaultAsync(v => v.Id == id);
         if (visit is null) return NotFound();
 
         _db.LabOrders.Remove(order);
@@ -281,7 +285,7 @@ public class VisitsController : ControllerBase
         // test was carrying goes to the tests still standing, and anything
         // over stays on the visit as credit.
         var remaining = visit.LabOrders.Where(o => o.Id != order.Id).ToList();
-        VisitCharges.Recompute(visit, remaining);
+        VisitCharges.RecomputeOrders(visit, remaining);
 
         await _db.SaveChangesAsync();
 
@@ -386,7 +390,7 @@ public class VisitsController : ControllerBase
                 total += test.Price;
             }
 
-            VisitCharges.Recompute(visit, visitOrders);
+            VisitCharges.RecomputeOrders(visit, visitOrders);
             await DeductSuppliesForTestsAsync(
                 (entry.TestIds ?? new List<int>()).Distinct(), visit.VisitCode);
         }

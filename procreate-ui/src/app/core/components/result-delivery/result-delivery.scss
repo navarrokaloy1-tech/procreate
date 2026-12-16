@@ -621,6 +621,17 @@ $rx-danger: #a71d2a;
     &:hover { background: var(--light); }
     &--selected { background: var(--primary-light); }
 
+    // Released but not paid for. It is listed rather than hidden, so whoever
+    // is at the screen can see the result exists and why it cannot go out.
+    &--blocked {
+      cursor: not-allowed;
+      opacity: 0.55;
+
+      &:hover { background: transparent; }
+      input { cursor: not-allowed; }
+      .result-picker__item-meta { font-weight: 600; }
+    }
+
     input { cursor: pointer; }
   }
 

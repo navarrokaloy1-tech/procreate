@@ -274,6 +274,41 @@ export class ResultEntry implements OnInit, OnDestroy {
     return this.auth.is(ROLES.admin);
   }
 
+  /**
+   * Whether this reading can be released at all from here.
+   *
+   * An unpaid test is not releasable by anyone but an administrator, and the
+   * API refuses it either way. The button used to stay live and fail on the
+   * click with a toast, which reads as a fault in the system rather than as
+   * the rule it is - so it is simply not clickable, and the reason is printed
+   * beside it.
+   */
+  get releaseBlocked(): boolean {
+    return this.wouldWaive && !this.canWaive;
+  }
+
+  /**
+   * Whether the official sheet can be printed.
+   *
+   * Release is where the money is checked, but an administrator may waive it.
+   * The waiver covers a clinician reading the result; it does not cover
+   * handing the patient the printed sheet, so the money is checked again
+   * here. The API refuses it too.
+   */
+  get printBlocked(): boolean {
+    return !this.isSettled;
+  }
+
+  get printBlockedReason(): string {
+    if (!this.order?.releasedAt) {
+      return 'Release the result first — the sheet is the released copy.';
+    }
+    return (
+      `This test still owes ${this.peso(this.balance)}. ` +
+      'Take the payment at the cashier before printing the sheet.'
+    );
+  }
+
   /** Whether this study files images at all. */
   get allowsImages(): boolean {
     return !!this.order?.allowsImages;
@@ -591,8 +626,8 @@ export class ResultEntry implements OnInit, OnDestroy {
    */
   print(): void {
     if (!this.order) return;
-    if (!this.order.releasedAt) {
-      this.toast.error('Release the result first — the sheet is the released copy.');
+    if (!this.order.releasedAt || this.printBlocked) {
+      this.toast.error(this.printBlockedReason);
       return;
     }
     this.isPrinting = true;

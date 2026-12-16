@@ -358,6 +358,8 @@ using (var scope = app.Services.CreateScope())
                      ("LabOrders", "ClinicalData", "TEXT NOT NULL DEFAULT ''"),
                      ("LabOrders", "Impressions", "TEXT NOT NULL DEFAULT ''"),
                      ("LabOrders", "ReportRemarks", "TEXT NOT NULL DEFAULT ''"),
+                     // A receipt line against a service rather than a test.
+                     ("BillItems", "VisitChargeId", "INTEGER NULL"),
                      ("Visits", "UnallocatedCredit", "TEXT NOT NULL DEFAULT '0.0'"),
                  })
         {
@@ -417,24 +419,102 @@ using (var scope = app.Services.CreateScope())
                 OR CAST("ChargedAmount" AS REAL) = 0
             """);
 
-        // What a payment actually bought, test by test. EnsureCreated builds
-        // this for a fresh file; an existing dev database needs it adding.
+        // What a visit owes for that is not a test: the consultation fee, a
+        // procedure, anything else off the services list.
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS "VisitCharges" (
+                "Id"            INTEGER NOT NULL CONSTRAINT "PK_VisitCharges" PRIMARY KEY AUTOINCREMENT,
+                "VisitId"       INTEGER NOT NULL,
+                "ProductId"     INTEGER NULL,
+                "Description"   TEXT NOT NULL DEFAULT '',
+                "ChargedAmount" TEXT NOT NULL DEFAULT '0.0',
+                "AmountPaid"    TEXT NOT NULL DEFAULT '0.0',
+                "CancelledAt"   TEXT NULL,
+                "CancelledBy"   TEXT NOT NULL DEFAULT '',
+                "CancelReason"  TEXT NOT NULL DEFAULT '',
+                "CreatedAt"     TEXT NOT NULL DEFAULT '',
+                "CreatedBy"     TEXT NOT NULL DEFAULT '',
+                CONSTRAINT "FK_VisitCharges_Visits_VisitId"
+                    FOREIGN KEY ("VisitId") REFERENCES "Visits" ("Id") ON DELETE CASCADE,
+                CONSTRAINT "FK_VisitCharges_Products_ProductId"
+                    FOREIGN KEY ("ProductId") REFERENCES "Products" ("Id") ON DELETE SET NULL
+            )
+            """);
+        db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_VisitCharges_VisitId" ON "VisitCharges" ("VisitId")""");
+        db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_VisitCharges_ProductId" ON "VisitCharges" ("ProductId")""");
+
+        // What a payment actually bought, line by line. A receipt line names
+        // either a test or a service, so only one of the two ids is filled in
+        // and both are nullable. EnsureCreated builds this for a fresh file;
+        // an existing dev database needs it adding. VisitCharges is created
+        // just above so the service foreign key has something to point at.
         db.Database.ExecuteSqlRaw("""
             CREATE TABLE IF NOT EXISTS "BillItems" (
-                "Id"          INTEGER NOT NULL CONSTRAINT "PK_BillItems" PRIMARY KEY AUTOINCREMENT,
-                "BillId"      INTEGER NOT NULL,
-                "LabOrderId"  INTEGER NOT NULL,
-                "Description" TEXT NOT NULL DEFAULT '',
-                "Amount"      TEXT NOT NULL DEFAULT '0.0',
-                "AmountPaid"  TEXT NOT NULL DEFAULT '0.0',
+                "Id"            INTEGER NOT NULL CONSTRAINT "PK_BillItems" PRIMARY KEY AUTOINCREMENT,
+                "BillId"        INTEGER NOT NULL,
+                "LabOrderId"    INTEGER NULL,
+                "VisitChargeId" INTEGER NULL,
+                "Description"   TEXT NOT NULL DEFAULT '',
+                "Amount"        TEXT NOT NULL DEFAULT '0.0',
+                "AmountPaid"    TEXT NOT NULL DEFAULT '0.0',
                 CONSTRAINT "FK_BillItems_Bills_BillId"
                     FOREIGN KEY ("BillId") REFERENCES "Bills" ("Id") ON DELETE CASCADE,
                 CONSTRAINT "FK_BillItems_LabOrders_LabOrderId"
-                    FOREIGN KEY ("LabOrderId") REFERENCES "LabOrders" ("Id") ON DELETE RESTRICT
+                    FOREIGN KEY ("LabOrderId") REFERENCES "LabOrders" ("Id") ON DELETE RESTRICT,
+                CONSTRAINT "FK_BillItems_VisitCharges_VisitChargeId"
+                    FOREIGN KEY ("VisitChargeId") REFERENCES "VisitCharges" ("Id") ON DELETE RESTRICT
             )
             """);
         db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_BillItems_BillId" ON "BillItems" ("BillId")""");
         db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_BillItems_LabOrderId" ON "BillItems" ("LabOrderId")""");
+
+        // A receipt line can now name a service instead of a test, which
+        // means LabOrderId has to be allowed to be null. SQLite cannot relax
+        // a column in place, so an existing dev database gets the table
+        // rebuilt around its rows. A fresh file is already right, and the
+        // check below is what keeps this from running on every start.
+        var billItemsRequireAnOrder = db.Database
+            .SqlQueryRaw<int>("""
+                SELECT COUNT(*) AS Value FROM pragma_table_info('BillItems')
+                 WHERE "name" = 'LabOrderId' AND "notnull" = 1
+                """)
+            .AsEnumerable()
+            .FirstOrDefault();
+
+        if (billItemsRequireAnOrder > 0)
+        {
+            db.Database.ExecuteSqlRaw("""
+                CREATE TABLE "BillItems_rebuilt" (
+                    "Id"            INTEGER NOT NULL CONSTRAINT "PK_BillItems" PRIMARY KEY AUTOINCREMENT,
+                    "BillId"        INTEGER NOT NULL,
+                    "LabOrderId"    INTEGER NULL,
+                    "VisitChargeId" INTEGER NULL,
+                    "Description"   TEXT NOT NULL DEFAULT '',
+                    "Amount"        TEXT NOT NULL DEFAULT '0.0',
+                    "AmountPaid"    TEXT NOT NULL DEFAULT '0.0',
+                    CONSTRAINT "FK_BillItems_Bills_BillId"
+                        FOREIGN KEY ("BillId") REFERENCES "Bills" ("Id") ON DELETE CASCADE,
+                    CONSTRAINT "FK_BillItems_LabOrders_LabOrderId"
+                        FOREIGN KEY ("LabOrderId") REFERENCES "LabOrders" ("Id") ON DELETE RESTRICT,
+                    CONSTRAINT "FK_BillItems_VisitCharges_VisitChargeId"
+                        FOREIGN KEY ("VisitChargeId") REFERENCES "VisitCharges" ("Id") ON DELETE RESTRICT
+                )
+                """);
+
+            db.Database.ExecuteSqlRaw("""
+                INSERT INTO "BillItems_rebuilt"
+                    ("Id", "BillId", "LabOrderId", "VisitChargeId", "Description", "Amount", "AmountPaid")
+                SELECT "Id", "BillId", "LabOrderId", NULL, "Description", "Amount", "AmountPaid"
+                  FROM "BillItems"
+                """);
+
+            db.Database.ExecuteSqlRaw("""DROP TABLE "BillItems" """);
+            db.Database.ExecuteSqlRaw("""ALTER TABLE "BillItems_rebuilt" RENAME TO "BillItems" """);
+            db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_BillItems_BillId" ON "BillItems" ("BillId")""");
+            db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_BillItems_LabOrderId" ON "BillItems" ("LabOrderId")""");
+        }
+
+        db.Database.ExecuteSqlRaw("""CREATE INDEX IF NOT EXISTS "IX_BillItems_VisitChargeId" ON "BillItems" ("VisitChargeId")""");
 
         // Split what each visit has already collected over its live tests,
         // oldest first - the same rule the allocator applies from here on.

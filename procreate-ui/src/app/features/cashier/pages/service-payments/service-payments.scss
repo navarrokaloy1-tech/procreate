@@ -1,0 +1,263 @@
+// The counter works in two panes: who is waiting on the left, what they owe
+// for on the right. One column below a laptop width, where the list becomes
+// a short preamble to the detail rather than a sidebar.
+.payments-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .payments-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-color);
+
+  &--stacked {
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+}
+
+.card-title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.card-sub {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.search-field {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  app-icon {
+    position: absolute;
+    left: 10px;
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+
+  .form-control {
+    padding-left: 32px;
+  }
+}
+
+// ---------------------------------------------------------------- the list
+
+.visit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.visit-list__item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 11px 16px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border-color);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--surface-hover, rgba(0, 0, 0, 0.03));
+  }
+
+  &.active {
+    background: var(--surface-hover, rgba(0, 0, 0, 0.05));
+    box-shadow: inset 3px 0 0 var(--primary-color);
+  }
+}
+
+.visit-list__name {
+  font-weight: 600;
+}
+
+.visit-list__meta {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.visit-list__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.visit-list__balance {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+// -------------------------------------------------------------- the lines
+
+.charge-table {
+  .num {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .owing {
+    font-weight: 600;
+  }
+
+  // A line already paid for recedes: it is there for the record, not to be
+  // acted on, and the eye should land on what is still owing.
+  tr.is-settled td {
+    color: var(--text-muted);
+  }
+
+  tr.is-picked {
+    background: var(--surface-hover, rgba(0, 0, 0, 0.04));
+  }
+}
+
+.charge-table__tick {
+  width: 44px;
+  text-align: center;
+}
+
+.charge-table__actions {
+  width: 44px;
+  text-align: right;
+}
+
+.cancelled-lines {
+  border-top: 1px solid var(--border-color);
+
+  p {
+    margin: 0 0 2px;
+    text-decoration: line-through;
+    font-size: 0.85rem;
+  }
+}
+
+.section-label {
+  margin: 0 0 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+// ------------------------------------------------------- charging for one
+
+.add-charge {
+  border-top: 1px solid var(--border-color);
+}
+
+.add-charge__form {
+  display: grid;
+  grid-template-columns: 1fr 140px auto;
+  gap: 12px;
+  align-items: end;
+}
+
+@media (max-width: 760px) {
+  .add-charge__form {
+    grid-template-columns: 1fr;
+  }
+}
+
+.add-charge__actions {
+  display: flex;
+  gap: 8px;
+}
+
+// ------------------------------------------------------------ the payment
+
+.take-payment {
+  border-top: 1px solid var(--border-color);
+  background: var(--surface-sunken, rgba(0, 0, 0, 0.02));
+}
+
+.take-payment__summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin-bottom: 14px;
+}
+
+.take-payment__figure {
+  display: flex;
+  flex-direction: column;
+
+  strong {
+    font-size: 1.15rem;
+  }
+
+  &--picked strong {
+    color: var(--primary-color);
+  }
+}
+
+.take-payment__label {
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.take-payment__fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 860px) {
+  .take-payment__fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.take-payment__change {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+
+  strong {
+    font-size: 1.1rem;
+    padding-bottom: 6px;
+  }
+}
+
+.take-payment__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+
+  p {
+    margin: 0;
+    font-size: 0.85rem;
+    max-width: 52ch;
+  }
+}
+
+.payments-detail--empty .empty-state {
+  padding: 48px 16px;
+  text-align: center;
+}

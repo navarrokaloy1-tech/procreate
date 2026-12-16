@@ -1,8 +1,5 @@
 using iText.Kernel.Pdf;
 using iText.Kernel.Pdf.Canvas.Parser;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Primitives;
 using ProCreateApi.Controllers;
 using ProCreateApi.Services.Clinic;
 using ProCreateApi.Services.Pdf;
@@ -22,23 +19,10 @@ public class ImagingReportTests
     // Harness
     // ------------------------------------------------------------------
 
-    /// <summary>
-    /// Enough of a hosting environment for the sheet builder, which only ever
-    /// asks it where the Assets folder is. Pointed at a directory that does
-    /// not exist on purpose: the emblem watermark is optional, and a sheet
-    /// must still print without it.
-    /// </summary>
-    private sealed class StubEnvironment : IWebHostEnvironment
-    {
-        public string ApplicationName { get; set; } = "procreate-api.Tests";
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
-        public string ContentRootPath { get; set; } = Path.Combine(Path.GetTempPath(), "procreate-tests");
-        public string EnvironmentName { get; set; } = "Testing";
-        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
-        public string WebRootPath { get; set; } = string.Empty;
-    }
-
-    private static ResultSheetPdf Builder() => new(new StubEnvironment());
+    // The sheet builder only ever asks the environment where the Assets
+    // folder is, and the emblem watermark it looks for there is optional, so
+    // the shared test environment does for this.
+    private static ResultSheetPdf Builder() => new(new FakeEnvironment());
 
     private static ClinicSettings Clinic() => new()
     {

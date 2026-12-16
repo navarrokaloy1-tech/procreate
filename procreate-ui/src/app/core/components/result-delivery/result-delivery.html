@@ -90,11 +90,23 @@
                   class="result-picker__item"
                   *ngFor="let result of group.results"
                   [class.result-picker__item--selected]="isLabSelected(result.id)"
+                  [class.result-picker__item--blocked]="isLabBlocked(result)"
+                  [title]="isLabBlocked(result) ? blockedReason(result) : ''"
                 >
-                  <input type="checkbox" [checked]="isLabSelected(result.id)" (change)="toggleLab(result.id)" />
+                  <input
+                    type="checkbox"
+                    [checked]="isLabSelected(result.id)"
+                    [disabled]="isLabBlocked(result)"
+                    (change)="toggleLab(result.id)"
+                  />
                   <span class="result-picker__item-name">{{ result.label }}</span>
                   <small class="result-picker__item-meta">
-                    {{ result.releasedAt | date: 'MMM d, y' }}{{ result.isAbnormal ? ' · Abnormal' : '' }}
+                    <ng-container *ngIf="!isLabBlocked(result); else unpaidMeta">
+                      {{ result.releasedAt | date: 'MMM d, y' }}{{ result.isAbnormal ? ' · Abnormal' : '' }}
+                    </ng-container>
+                    <ng-template #unpaidMeta>
+                      Unpaid · {{ peso(result.balance) }} outstanding
+                    </ng-template>
                   </small>
                 </label>
               </div>

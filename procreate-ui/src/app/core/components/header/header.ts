@@ -53,6 +53,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
     appointments: { section: 'Clinic Operations', page: 'Appointments' },
     'reception-queue': { section: 'Clinic Operations', page: 'Reception Queue' },
     cashier: { section: 'Clinic Operations', page: 'Cashier Desk' },
+    'cashier/payments': { section: 'Clinic Operations', page: 'Service Payments' },
     doctors: { section: 'Clinic Setup', page: 'Doctors' },
     patients: { section: 'Patient Care', page: 'Patient Management' },
     visits: { section: 'Medical Records', page: 'Consultations' },
@@ -118,8 +119,19 @@ export class HeaderComponent implements OnInit, OnDestroy {
   }
 
   private resolveCrumb(): Crumb {
-    const segment = this.router.url.split('?')[0].split('/').filter(Boolean)[1] ?? '';
-    return HeaderComponent.CRUMBS[segment] ?? { section: 'General', page: 'Pro-Create' };
+    const segments = this.router.url.split('?')[0].split('/').filter(Boolean).slice(1);
+
+    // Two segments first, so a page under a feature can name itself — the
+    // cashier's Service Payments sits at /app/cashier/payments and would
+    // otherwise read as the Cashier Desk. One segment is the fallback, which
+    // is what every other feature uses.
+    const nested = segments.slice(0, 2).join('/');
+    const top = segments[0] ?? '';
+
+    return (
+      HeaderComponent.CRUMBS[nested] ??
+      HeaderComponent.CRUMBS[top] ?? { section: 'General', page: 'Pro-Create' }
+    );
   }
 
   initials(name: string): string {

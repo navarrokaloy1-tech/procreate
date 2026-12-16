@@ -9,19 +9,29 @@ namespace ProCreateApi.Services.Billing;
 /// <see cref="LabTest.Price"/> at a different moment — registering a visit,
 /// adding a test to one, taking one off, and raising the bill — so a visit's
 /// total could disagree with its own bill, and a cancelled test went on being
-/// charged for. It is answered here instead, from the charge each order
+/// charged for. It is answered here instead, from the charge each line
 /// carries, so there is one number and one rule behind it.
 /// </summary>
 public static class VisitCharges
 {
     /// <summary>A cancelled test is not chargeable. Nothing else excuses one.</summary>
-    public static bool IsChargeable(LabOrder order) =>
-        order.CancelledAt is null &&
-        !string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase);
+    public static bool IsChargeable(LabOrder order) => !((IChargeLine)order).IsCancelled;
+
+    /// <summary>A cancelled service is not chargeable either.</summary>
+    public static bool IsChargeable(VisitCharge charge) => !((IChargeLine)charge).IsCancelled;
 
     /// <summary>The sum of what the visit's live tests were charged at.</summary>
     public static decimal ChargeableTotal(IEnumerable<LabOrder> orders) =>
         orders.Where(IsChargeable).Sum(o => o.ChargedAmount);
+
+    /// <summary>
+    /// Every charge on a visit, tests and services together, as the money
+    /// machinery sees them. This is the list the allocator and the totals
+    /// want: a visit owes for what it was given, and which console happened
+    /// to raise a line is not the cashier's concern.
+    /// </summary>
+    public static List<IChargeLine> AllLines(Visit visit) =>
+        visit.LabOrders.Cast<IChargeLine>().Concat(visit.Charges).ToList();
 
     /// <summary>
     /// What to hand back for a payment against an outstanding balance.
@@ -47,18 +57,32 @@ public static class VisitCharges
     public static bool IsSettled(Visit visit) => Balance(visit) <= 0;
 
     /// <summary>
-    /// Re-derives the visit's total and payment standing from the orders given,
-    /// which must be all of the visit's orders — a partial list would quietly
-    /// write off the tests left out of it.
+    /// Re-derives the visit's total and payment standing from the lines given,
+    /// which must be all of the visit's charges — a partial list would quietly
+    /// write off the ones left out of it.
+    ///
+    /// Credit is spent first: money already collected has to reach a newly
+    /// added charge before the patient is asked for more.
     /// </summary>
-    public static void Recompute(Visit visit, IReadOnlyCollection<LabOrder> allOrders)
+    public static void Recompute(Visit visit, IReadOnlyCollection<IChargeLine> allLines)
     {
-        visit.TotalAmount = ChargeableTotal(allOrders);
-        visit.PaymentStatus = StatusFor(visit.TotalAmount, visit.AmountPaid);
+        // A cancelled line hands its money back before anything else looks at
+        // the totals, so the freed money is available to the live lines below.
+        foreach (var line in allLines.Where(l => l.IsCancelled))
+            PaymentAllocator.ReleaseToCredit(visit, line);
 
-        // The split follows the total. Cancelling a test that had been paid
-        // for has to hand its share to the tests still standing, or the visit
-        // would read as settled while a test on it still read as unpaid.
-        PaymentAllocator.Reallocate(visit, allOrders);
+        PaymentAllocator.SpendCredit(visit, allLines);
+        PaymentAllocator.Rollup(visit, allLines);
     }
+
+    /// <summary>
+    /// The same for the ordering paths, which build the order list by hand to
+    /// keep EF's relationship fixup from counting a new order twice.
+    ///
+    /// The visit's <see cref="Visit.Charges"/> must be loaded. They are read
+    /// straight off the visit here, so a query that left them out would roll
+    /// the visit up as though its consultation fee had been written off.
+    /// </summary>
+    public static void RecomputeOrders(Visit visit, IReadOnlyCollection<LabOrder> allOrders) =>
+        Recompute(visit, allOrders.Cast<IChargeLine>().Concat(visit.Charges).ToList());
 }
