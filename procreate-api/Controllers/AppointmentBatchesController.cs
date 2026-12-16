@@ -27,9 +27,13 @@ public class AppointmentBatchesController : ControllerBase
     /// Services booked from the Procedures calendar; every other service counts
     /// as a consultation. The Batches board is split along this line so each
     /// board shows strictly its own kind. Mirrors PROCEDURE_SERVICES on the UI.
+    ///
+    /// The names live in <see cref="Models.ProcedureServices"/> now, beside the
+    /// catalogue entry each one stands for, so a procedure cannot be bookable
+    /// without being orderable.
     /// </summary>
     internal static readonly HashSet<string> ProcedureServices =
-        new(StringComparer.OrdinalIgnoreCase) { "Ultrasound", "IUI", "Semen Analysis" };
+        Models.ProcedureServices.Names;
 
     /// <summary>Whether a service belongs on the board for the given mode (null = both).</summary>
     private static bool InScope(string? mode, string service) => mode switch

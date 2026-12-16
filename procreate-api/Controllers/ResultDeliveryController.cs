@@ -363,7 +363,10 @@ public class ResultDeliveryController : ControllerBase
                 var value = order.Results.FirstOrDefault(r => r.TestParameterId == prm.Id);
                 return new DeliveryParameterDto(
                     prm.Name, prm.Unit, prm.ReferenceRange, value?.Value ?? "", value?.Flag ?? "");
-            }).ToList());
+            }).ToList(),
+            order.BodyPartExamined, order.ClinicalData,
+            order.Impressions, order.ReportRemarks,
+            (await ImagesForAsync(new[] { order.Id })).GetValueOrDefault(order.Id));
 
         // Released by the time we get here, so the sheet is always the signed
         // one, matching the emailed and delivered copies exactly.
@@ -407,6 +410,32 @@ public class ResultDeliveryController : ControllerBase
     // Helpers
     // ----------------------------------------------------------
 
+    /// <summary>
+    /// The scans filed against these orders, keyed by order. Fetched on its own
+    /// rather than Include'd: the blobs are up to 10 MB each, and every other
+    /// caller of the order query wants the row without them.
+    /// </summary>
+    private async Task<Dictionary<int, IReadOnlyList<DeliveryImageDto>>> ImagesForAsync(
+        IEnumerable<int> orderIds)
+    {
+        var ids = orderIds.Distinct().ToList();
+        if (ids.Count == 0) return new();
+
+        var rows = await _db.LabOrderImages
+            .Where(i => ids.Contains(i.LabOrderId))
+            .OrderBy(i => i.UploadedAt).ThenBy(i => i.Id)
+            .Select(i => new { i.LabOrderId, i.Caption, i.ContentType, i.Content })
+            .ToListAsync();
+
+        return rows
+            .GroupBy(r => r.LabOrderId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<DeliveryImageDto>)g
+                    .Select(r => new DeliveryImageDto(r.Caption, r.ContentType, r.Content))
+                    .ToList());
+    }
+
     private IQueryable<LabOrder> ReleasedOrdersQuery(int patientId) =>
         _db.LabOrders
             .Include(o => o.Visit)
@@ -427,12 +456,23 @@ public class ResultDeliveryController : ControllerBase
     public record DeliveryParameterDto(
         string ParameterName, string Unit, string Reference, string Value, string Flag);
 
+    /// <summary>One scan filed against a read study, carried into the sheet.</summary>
+    public record DeliveryImageDto(string Caption, string ContentType, byte[] Content);
+
     public record DeliveryResultDto(
         int Id, string TestName, string Department, string CategoryName, string PanelName,
         string Specimen, string Method, DateTime? CollectedAt, DateTime? ReleasedAt,
         string SpecimenBarcode, string ReferringPhysician, bool IsAbnormal,
         string NarrativeFindings, string ResultedBy, string ResultKind,
-        List<DeliveryParameterDto> Parameters);
+        List<DeliveryParameterDto> Parameters,
+        // Everything below belongs to a read study and stays empty for a
+        // measured one. They trail the list because a positional record cannot
+        // put a defaulted parameter before one without a default.
+        string BodyPartExamined = "",
+        string ClinicalData = "",
+        string Impressions = "",
+        string ReportRemarks = "",
+        IReadOnlyList<DeliveryImageDto>? Images = null);
 
     /// <summary>The clinic letterhead, sent to the client so the sheet can print it.</summary>
     public record ClinicDto(
@@ -472,6 +512,8 @@ public class ResultDeliveryController : ControllerBase
             }));
         }
 
+        var images = await ImagesForAsync(orders.Select(o => o.Id));
+
         var results = orders
             .OrderByDescending(o => o.ReleasedAt)
             .Select(o => new DeliveryResultDto(
@@ -496,7 +538,9 @@ public class ResultDeliveryController : ControllerBase
                     return new DeliveryParameterDto(
                         prm.Name, prm.Unit, prm.ReferenceRange,
                         value?.Value ?? "", value?.Flag ?? "");
-                }).ToList()))
+                }).ToList(),
+                o.BodyPartExamined, o.ClinicalData, o.Impressions, o.ReportRemarks,
+                images.GetValueOrDefault(o.Id)))
             .ToList();
 
         var patientDto = new DeliveryPatientDto(

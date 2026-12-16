@@ -60,6 +60,7 @@ builder.Services.AddScoped<IEmailSender, EmailSender>();
 // Shared by the front-desk and patient booking paths so both enforce the
 // same idea of a full block.
 builder.Services.AddScoped<BatchBooking>();
+builder.Services.AddScoped<ProcedureOrdering>();
 
 // When a doctor is away - a whole date, or a window of one. Shared for the
 // same reason: the desk and the portal must agree on who is available.
@@ -349,6 +350,14 @@ using (var scope = app.Services.CreateScope())
                      // Each test's share of what the visit has collected, and
                      // the money on a visit that no live test is carrying.
                      ("LabOrders", "AmountPaid", "TEXT NOT NULL DEFAULT '0.0'"),
+                     // The rest of a radiology report. Empty is correct for
+                     // every existing order, so there is nothing to backfill:
+                     // a measured test has none of these, and an old study
+                     // keeps everything it had in NarrativeFindings.
+                     ("LabOrders", "BodyPartExamined", "TEXT NOT NULL DEFAULT ''"),
+                     ("LabOrders", "ClinicalData", "TEXT NOT NULL DEFAULT ''"),
+                     ("LabOrders", "Impressions", "TEXT NOT NULL DEFAULT ''"),
+                     ("LabOrders", "ReportRemarks", "TEXT NOT NULL DEFAULT ''"),
                      ("Visits", "UnallocatedCredit", "TEXT NOT NULL DEFAULT '0.0'"),
                  })
         {
@@ -474,6 +483,10 @@ using (var scope = app.Services.CreateScope())
     }
 
     DataSeeder.SeedSampleData(db);
+
+    // Before the reconciler, which is what gives each service its orderable
+    // test: a procedure the calendar can book is no use until it is a service.
+    ProcedureCatalogue.Ensure(db);
     CatalogueReconciler.Reconcile(db);
 }
 

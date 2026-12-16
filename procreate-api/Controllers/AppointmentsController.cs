@@ -15,13 +15,16 @@ public class AppointmentsController : ControllerBase
 
     private readonly BatchBooking _booking;
     private readonly DoctorAvailability _availability;
+    private readonly ProcedureOrdering _procedures;
 
     public AppointmentsController(
-        AppDbContext db, BatchBooking booking, DoctorAvailability availability)
+        AppDbContext db, BatchBooking booking, DoctorAvailability availability,
+        ProcedureOrdering procedures)
     {
         _db = db;
         _booking = booking;
         _availability = availability;
+        _procedures = procedures;
     }
 
     /// <summary>Statuses shown in the calendar legend, in workflow order.</summary>
@@ -214,6 +217,13 @@ public class AppointmentsController : ControllerBase
         if (appointment is null) return NotFound();
 
         appointment.Status = status;
+
+        // Arriving for a procedure raises the diagnostic order for it, so the
+        // study appears on the Diagnostics board to be read, have its images
+        // filed and be printed. Idempotent, so moving a patient on from
+        // CheckedIn to InProgress does not order the scan a second time.
+        await _procedures.EnsureOrderAsync(appointment);
+
         await _db.SaveChangesAsync();
         return Ok(await ReloadAsync(id));
     }

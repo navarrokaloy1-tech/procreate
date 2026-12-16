@@ -356,6 +356,10 @@ public class LabController : ControllerBase
             stage = LabStages.For(order.Status, order.LabTest.Category.Department),
             order.SpecimenBarcode,
             order.NarrativeFindings,
+            order.BodyPartExamined,
+            order.ClinicalData,
+            order.Impressions,
+            order.ReportRemarks,
             order.IsAbnormal,
             order.ResultedBy,
             requestedBy = order.Visit.ReferringPhysician,
@@ -560,6 +564,10 @@ public class LabController : ControllerBase
         // Narrative studies carry no parameters, so the write-up and the
         // reader's abnormal flag are what actually gets saved for them.
         order.NarrativeFindings = request.NarrativeFindings ?? string.Empty;
+        order.BodyPartExamined = request.BodyPartExamined ?? string.Empty;
+        order.ClinicalData = request.ClinicalData ?? string.Empty;
+        order.Impressions = request.Impressions ?? string.Empty;
+        order.ReportRemarks = request.ReportRemarks ?? string.Empty;
         order.IsAbnormal = request.IsAbnormal;
         order.ResultedBy = request.ResultedBy ?? string.Empty;
 
@@ -859,4 +867,11 @@ public record EncodeResultsRequest(
     string? Remarks,
     string? NarrativeFindings,
     bool IsAbnormal,
-    string? ResultedBy);
+    string? ResultedBy,
+    // A measured test leaves these null and loses nothing. A read study -
+    // imaging, ultrasound, heart station - fills them, and they are what the
+    // report sheet prints around the findings.
+    string? BodyPartExamined = null,
+    string? ClinicalData = null,
+    string? Impressions = null,
+    string? ReportRemarks = null);

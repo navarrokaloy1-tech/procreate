@@ -57,6 +57,21 @@
   font-family: inherit;
 }
 
+// The two one-line fields that open a radiology report sit side by side:
+// together they are shorter than either textarea, and stacking them pushed
+// the findings box off the first screen.
+.report-head {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+}
+
+@media (max-width: 640px) {
+  .report-head {
+    grid-template-columns: 1fr;
+  }
+}
+
 .result-remarks,
 .result-narrative {
   border-top: 1px solid var(--border-color);

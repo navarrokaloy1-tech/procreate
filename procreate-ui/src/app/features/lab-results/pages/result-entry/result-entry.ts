@@ -61,6 +61,10 @@ export interface LabOrderDetail {
   stage: string;
   specimenBarcode: string;
   narrativeFindings: string;
+  bodyPartExamined: string;
+  clinicalData: string;
+  impressions: string;
+  reportRemarks: string;
   isAbnormal: boolean;
   resultedBy: string;
   requestedBy: string;
@@ -115,6 +119,18 @@ export class ResultEntry implements OnInit, OnDestroy {
 
   /** Free-text write-up, for studies with no measurable parameters. */
   narrativeFindings = '';
+
+  /**
+   * The rest of a radiology report. A measured test leaves them blank; a read
+   * study fills them, and they are what the printed sheet lays out around the
+   * findings. Kept apart from `remarks`, which annotates the saving of this
+   * reading rather than the report the patient is handed.
+   */
+  bodyPartExamined = '';
+  clinicalData = '';
+  impressions = '';
+  reportRemarks = '';
+
   isAbnormal = false;
 
   /** Set while the print sheet is rendered. */
@@ -176,6 +192,10 @@ export class ResultEntry implements OnInit, OnDestroy {
           this.resultValues[param.id] = param.value || '';
         });
         this.narrativeFindings = order.narrativeFindings || '';
+        this.bodyPartExamined = order.bodyPartExamined || '';
+        this.clinicalData = order.clinicalData || '';
+        this.impressions = order.impressions || '';
+        this.reportRemarks = order.reportRemarks || '';
         this.isAbnormal = !!order.isAbnormal;
         // Re-reading the order never clears what is already filed: images
         // live in their own rows and survive every edit of the reading.
@@ -287,6 +307,10 @@ export class ResultEntry implements OnInit, OnDestroy {
       results,
       remarks: this.remarks,
       narrativeFindings: this.narrativeFindings,
+      bodyPartExamined: this.bodyPartExamined,
+      clinicalData: this.clinicalData,
+      impressions: this.impressions,
+      reportRemarks: this.reportRemarks,
       isAbnormal: this.isAbnormal,
       resultedBy: this.auth.currentUser?.fullName ?? '',
     };

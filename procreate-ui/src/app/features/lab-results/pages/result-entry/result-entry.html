@@ -179,18 +179,75 @@
         </label>
       </div>
 
-      <!-- Studies that are read, not measured -->
-      <div class="info-card__body" *ngIf="isNarrative">
-        <label class="form-label" for="narrative">Narrative Findings &amp; Observations</label>
-        <textarea
-          id="narrative"
-          class="form-control narrative-input"
-          rows="14"
-          placeholder="Describe the findings, then close with an IMPRESSION line..."
-          [(ngModel)]="narrativeFindings"
-          [readonly]="isReadOnly"
-        ></textarea>
-      </div>
+      <!--
+        Studies that are read, not measured. The report is split into the
+        parts a radiologist actually writes, because the printed sheet lays
+        them out as separate blocks — findings describe, impressions decide,
+        and a reader should not have to encode that difference by hand inside
+        one long textarea.
+      -->
+      <ng-container *ngIf="isNarrative">
+        <div class="info-card__body report-head">
+          <div class="report-head__field">
+            <label class="form-label" for="bodyPart">Body Part Examined</label>
+            <input
+              id="bodyPart"
+              type="text"
+              class="form-control"
+              placeholder="e.g. Whole Abdomen"
+              [(ngModel)]="bodyPartExamined"
+              [readonly]="isReadOnly"
+            />
+          </div>
+          <div class="report-head__field">
+            <label class="form-label" for="clinicalData">Clinical Data</label>
+            <input
+              id="clinicalData"
+              type="text"
+              class="form-control"
+              placeholder="Why the study was asked for"
+              [(ngModel)]="clinicalData"
+              [readonly]="isReadOnly"
+            />
+          </div>
+        </div>
+
+        <div class="info-card__body">
+          <label class="form-label" for="narrative">Findings</label>
+          <textarea
+            id="narrative"
+            class="form-control narrative-input"
+            rows="14"
+            placeholder="Liver: normal in size, with homogeneous parenchymal echopattern...&#10;Gallbladder: ...&#10;&#10;Starting a line with a label and a colon prints it in bold."
+            [(ngModel)]="narrativeFindings"
+            [readonly]="isReadOnly"
+          ></textarea>
+        </div>
+
+        <div class="info-card__body">
+          <label class="form-label" for="impressions">Impressions</label>
+          <textarea
+            id="impressions"
+            class="form-control narrative-input"
+            rows="4"
+            placeholder="The conclusion the findings add up to..."
+            [(ngModel)]="impressions"
+            [readonly]="isReadOnly"
+          ></textarea>
+        </div>
+
+        <div class="info-card__body">
+          <label class="form-label" for="reportRemarks">Remarks</label>
+          <textarea
+            id="reportRemarks"
+            class="form-control narrative-input"
+            rows="3"
+            placeholder="Suggested follow-up, or a limitation of this study..."
+            [(ngModel)]="reportRemarks"
+            [readonly]="isReadOnly"
+          ></textarea>
+        </div>
+      </ng-container>
 
       <!-- Measured tests -->
       <ng-container *ngIf="!isNarrative">
@@ -476,10 +533,29 @@
     </tr>
   </table>
 
-  <div class="result-sheet__section" *ngIf="isNarrative">
-    <h3>Findings</h3>
-    <p class="result-sheet__narrative">{{ narrativeFindings || 'No findings recorded.' }}</p>
-  </div>
+  <ng-container *ngIf="isNarrative">
+    <p class="result-sheet__bodypart" *ngIf="bodyPartExamined">
+      <strong>BODY PART EXAMINED:</strong> {{ bodyPartExamined.toUpperCase() }}
+    </p>
+
+    <div class="result-sheet__section">
+      <h3>Findings</h3>
+      <p class="result-sheet__narrative" *ngIf="clinicalData">
+        <strong>Clinical data:</strong> {{ clinicalData }}
+      </p>
+      <p class="result-sheet__narrative">{{ narrativeFindings || 'No findings recorded.' }}</p>
+    </div>
+
+    <div class="result-sheet__section" *ngIf="impressions">
+      <h3>Impressions</h3>
+      <p class="result-sheet__narrative">{{ impressions }}</p>
+    </div>
+
+    <div class="result-sheet__section" *ngIf="reportRemarks">
+      <h3>Remarks</h3>
+      <p class="result-sheet__narrative">{{ reportRemarks }}</p>
+    </div>
+  </ng-container>
 
   <div class="result-sheet__section" *ngIf="!isNarrative">
     <h3>Results</h3>

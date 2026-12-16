@@ -266,6 +266,29 @@ public class LabOrder
     /// <summary>Display name of whoever last saved results, for the timeline.</summary>
     public string ResultedBy { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The four fields below carry a radiology report. A measured test has none
+    /// of them: the numbers and their reference ranges say everything. A read
+    /// study is an opinion, and the opinion is only worth anything beside the
+    /// question it answers and the region it looked at, so the sheet prints
+    /// them together.
+    /// </summary>
+    public string BodyPartExamined { get; set; } = string.Empty;
+
+    /// <summary>Why the study was asked for, in the requesting doctor's words.</summary>
+    public string ClinicalData { get; set; } = string.Empty;
+
+    /// <summary>The reader's conclusion. Findings describe; impressions decide.</summary>
+    public string Impressions { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Anything the reader wants the next clinician to know that is not a
+    /// finding or a conclusion - a suggested follow-up, a limitation of the
+    /// study. Named ReportRemarks because LabResult.Remarks already annotates
+    /// a single parameter, and these two are not the same note.
+    /// </summary>
+    public string ReportRemarks { get; set; } = string.Empty;
+
     public List<LabResult> Results { get; set; } = new();
     // LIS integration fields
     public string? LisStatus { get; set; }         // null | Sent | Acknowledged | Failed
@@ -1405,6 +1428,59 @@ public class LabOrderImage
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
 
     public byte[] Content { get; set; } = Array.Empty<byte>();
+}
+
+/// <summary>
+/// The procedures the Procedures calendar books, and the catalogue entry each
+/// one stands for.
+///
+/// These names were only ever a booking vocabulary: the board offered
+/// "Ultrasound", "IUI" and "Semen Analysis", but nothing tied them to a
+/// service anyone could order, charge for or report on. IUI had no catalogue
+/// entry at all, which also left the <see cref="LabImaging.LaboratoryStudies"/>
+/// entry for it pointing at a test that did not exist. Booking one is now a
+/// real order on the Diagnostics board, so the study can be read, have its
+/// images filed, and be printed for the patient.
+///
+/// The prices here are only used to create an entry that is missing. Once a
+/// service exists, Service Management owns it and nothing here touches it
+/// again - so a clinic that re-prices an ultrasound keeps its price.
+/// </summary>
+public static class ProcedureServices
+{
+    /// <param name="Name">Matched against the appointment's service, and against the catalogue, by name.</param>
+    /// <param name="Category">A <see cref="ServiceCategories"/> value, which decides the Diagnostics tab.</param>
+    /// <param name="Code">The service code, which doubles as the test code the analyser quotes back.</param>
+    /// <param name="DefaultPrice">Only applied when the service is created; never an update.</param>
+    public sealed record Definition(string Name, string Category, string Code, decimal DefaultPrice);
+
+    public static readonly IReadOnlyList<Definition> All = new[]
+    {
+        // A generic ultrasound, which is what the board books. The specific
+        // study - transvaginal, pelvic, breast, follicle monitoring - is its
+        // own service, and the visit's test can be swapped for one of those
+        // once the sonologist knows which was done.
+        new Definition("Ultrasound", "Imaging", "US-000", 1200m),
+
+        // Priced at zero deliberately: nothing in the catalogue hints at what
+        // this clinic charges for an IUI, and a wrong price on an invoice is
+        // worse than an obvious blank. Set it in Service Management.
+        new Definition("IUI", "Laboratory", "IUI-001", 0m),
+
+        // Already in the catalogue at 900; listed so the set is the whole
+        // vocabulary rather than only the part that was missing.
+        new Definition("Semen Analysis", "Laboratory", "LAB-003", 900m),
+    };
+
+    /// <summary>
+    /// Services booked from the Procedures calendar; every other service counts
+    /// as a consultation. Mirrors PROCEDURE_SERVICES on the UI.
+    /// </summary>
+    public static readonly HashSet<string> Names =
+        new(All.Select(d => d.Name), StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsProcedure(string? service) =>
+        !string.IsNullOrWhiteSpace(service) && Names.Contains(service);
 }
 
 /// <summary>

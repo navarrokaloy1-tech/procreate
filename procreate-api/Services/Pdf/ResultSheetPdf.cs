@@ -73,14 +73,38 @@ public class ResultSheetPdf
         AddRule(doc);
         AddPatientBlock(doc, patient, results, regular, bold);
         AddRule(doc);
-        AddSections(doc, results, regular, bold);
+
+        // A measured test and a read study are different documents. The first
+        // is a table of numbers against their reference ranges; the second is
+        // an opinion, and squeezing it into a TEST/RESULT/UNIT/REF. RANGE row
+        // left an ultrasound report reading as one very long cell. Parameters
+        // decide which: a study with none of them is read, not measured.
+        var measured = results.Where(r => r.Parameters.Count > 0).ToList();
+        var studies = results.Where(r => r.Parameters.Count == 0).ToList();
+
+        if (measured.Count > 0)
+            AddSections(doc, measured, regular, bold);
+
+        foreach (var study in studies)
+            AddStudyReport(doc, study, regular, bold, italic);
 
         doc.Add(new Paragraph("- End of Report -")
             .SetFont(regular).SetFontSize(9).SetFontColor(Muted)
             .SetTextAlignment(TextAlignment.CENTER).SetMarginTop(14).SetMarginBottom(10));
 
         if (includeSignature)
-            AddSignatures(doc, doctor, medTech, signatureImage, regular, bold);
+            AddSignatures(doc, doctor, medTech, SignatoryRole(measured, studies),
+                signatureImage, regular, bold);
+
+        // A read study is one clinician's opinion of an image, and saying so
+        // on the sheet is what keeps it from being treated as a diagnosis on
+        // its own. A measured result needs no such line, so it only prints
+        // when a study is actually on this sheet.
+        if (studies.Count > 0)
+            doc.Add(new Paragraph(ReadingDisclaimer)
+                .SetFont(italic).SetFontSize(7.5f).SetFontColor(Muted)
+                .SetTextAlignment(TextAlignment.JUSTIFIED)
+                .SetMultipliedLeading(1.2f).SetMarginTop(16));
 
         doc.Add(new Paragraph("This is an electronically generated report.")
             .SetFont(italic).SetFontSize(8).SetFontColor(Muted)
@@ -214,6 +238,209 @@ public class ResultSheetPdf
     /// Physical Exam"), or their category when they were ordered on their own —
     /// so a panel's tests always sit together.
     /// </summary>
+    /// <summary>How wide a scan is printed, in points: half the text column,
+    /// less the cell padding, so two sit side by side.</summary>
+    private const float ScanWidth = 236f;
+
+    /// <summary>And how tall it may grow. A scan illustrates the findings; it
+    /// is not the report, and it should not push the signatures off the page.</summary>
+    private const float ScanMaxHeight = 190f;
+
+    private const string ReadingDisclaimer =
+        "The above mentioned report is subjective medical opinion only based on the objective " +
+        "imaging findings and should be correlated with the clinical, biochemical, " +
+        "microbiological and other parameters before it can be used as a basis for management.";
+
+    /// <summary>
+    /// A read study laid out as a radiology report: the study name, the region
+    /// examined, the findings with the question they answer, the scans, the
+    /// reader's impression and any remarks. Each piece is skipped when it is
+    /// empty, so a heart-station strip with findings and nothing else prints
+    /// as findings alone rather than a page of empty headings.
+    /// </summary>
+    private void AddStudyReport(
+        Document doc,
+        ResultDeliveryController.DeliveryResultDto study,
+        PdfFont regular, PdfFont bold, PdfFont italic)
+    {
+        doc.Add(new Paragraph((study.TestName ?? "").ToUpperInvariant())
+            .SetFont(bold).SetFontSize(12).SetFontColor(Rule)
+            .SetTextAlignment(TextAlignment.CENTER)
+            .SetMarginTop(16).SetMarginBottom(2)
+            .SetBorderBottom(new SolidBorder(Rule, 1f)).SetPaddingBottom(4));
+
+        var taken = study.ReleasedAt ?? study.CollectedAt;
+        if (taken is not null)
+            doc.Add(new Paragraph(taken.Value.ToString("MMMM d, yyyy h:mm tt"))
+                .SetFont(regular).SetFontSize(8).SetFontColor(Muted)
+                .SetTextAlignment(TextAlignment.CENTER).SetMarginTop(3).SetMarginBottom(0));
+
+        if (!string.IsNullOrWhiteSpace(study.BodyPartExamined))
+            doc.Add(new Paragraph()
+                .Add(new Text("BODY PART EXAMINED: ").SetFont(bold))
+                .Add(new Text(study.BodyPartExamined.Trim().ToUpperInvariant()).SetFont(regular))
+                .SetFontSize(9).SetMarginTop(10).SetMarginBottom(0));
+
+        var hasFindings = !string.IsNullOrWhiteSpace(study.NarrativeFindings);
+        if (hasFindings || !string.IsNullOrWhiteSpace(study.ClinicalData))
+        {
+            AddStudyHeading(doc, "FINDINGS", bold);
+
+            if (!string.IsNullOrWhiteSpace(study.ClinicalData))
+                doc.Add(new Paragraph()
+                    .Add(new Text("Clinical data: ").SetFont(bold))
+                    .Add(new Text(study.ClinicalData.Trim()).SetFont(regular))
+                    .SetFontSize(9).SetMultipliedLeading(1.3f).SetMarginBottom(6));
+
+            if (hasFindings) AddNarrative(doc, study.NarrativeFindings, regular, bold);
+        }
+
+        AddStudyImages(doc, study, regular, italic);
+
+        if (!string.IsNullOrWhiteSpace(study.Impressions))
+        {
+            AddStudyHeading(doc, "IMPRESSIONS", bold);
+            AddNarrative(doc, study.Impressions, regular, bold);
+        }
+
+        if (!string.IsNullOrWhiteSpace(study.ReportRemarks))
+        {
+            AddStudyHeading(doc, "REMARKS", bold);
+            AddNarrative(doc, study.ReportRemarks, regular, bold);
+        }
+    }
+
+    private static void AddStudyHeading(Document doc, string text, PdfFont bold) =>
+        doc.Add(new Paragraph(text)
+            .SetFont(bold).SetFontSize(9.5f).SetFontColor(Rule)
+            .SetMarginTop(12).SetMarginBottom(4)
+            .SetBorderBottom(new SolidBorder(Muted, 0.5f)).SetPaddingBottom(2));
+
+    /// <summary>
+    /// Free text, printed as written. Blank lines separate paragraphs, and a
+    /// line that opens with a short "Label:" is set in bold up to the colon -
+    /// which is how a reader writes a study organ by organ, and what makes the
+    /// wall of prose skimmable without asking them to type anything special.
+    /// </summary>
+    private void AddNarrative(Document doc, string text, PdfFont regular, PdfFont bold)
+    {
+        foreach (var raw in (text ?? "").Replace("\r\n", "\n").Split('\n'))
+        {
+            var line = raw.TrimEnd();
+            if (line.Trim().Length == 0)
+            {
+                doc.Add(new Paragraph(" ").SetFont(regular).SetFontSize(4).SetMargin(0));
+                continue;
+            }
+
+            var para = new Paragraph()
+                .SetFontSize(9).SetMultipliedLeading(1.35f)
+                .SetTextAlignment(TextAlignment.JUSTIFIED)
+                .SetMarginTop(0).SetMarginBottom(2);
+
+            var label = LeadingLabel(line);
+            if (label is null)
+            {
+                para.Add(new Text(line.Trim()).SetFont(regular));
+            }
+            else
+            {
+                para.Add(new Text(line.Substring(0, label.Length)).SetFont(bold));
+                para.Add(new Text(line.Substring(label.Length).TrimStart().Length > 0
+                    ? " " + line.Substring(label.Length).Trim()
+                    : "").SetFont(regular));
+            }
+
+            doc.Add(para);
+        }
+    }
+
+    /// <summary>
+    /// The "Liver:" part of an organ line, including the colon, or null when
+    /// the line does not open with one. Kept short and letters-only on purpose:
+    /// a sentence that happens to contain a colon is not a heading.
+    /// </summary>
+    private static string? LeadingLabel(string line)
+    {
+        var trimmed = line.TrimStart();
+        var colon = trimmed.IndexOf(':');
+        if (colon <= 0 || colon > 42) return null;
+
+        var label = trimmed.Substring(0, colon);
+        if (!label.All(c => char.IsLetter(c) || c is ' ' or '-' or '/' or ',' or '\'' or '(' or ')'))
+            return null;
+
+        var lead = line.Length - trimmed.Length;
+        return line.Substring(0, lead + colon + 1);
+    }
+
+    /// <summary>
+    /// The scans themselves, two to a row so a pair of views sits side by side
+    /// at a size worth looking at. An image the renderer cannot read is skipped
+    /// rather than failing the sheet: a corrupt upload must not cost the
+    /// patient a printable report.
+    /// </summary>
+    private void AddStudyImages(
+        Document doc,
+        ResultDeliveryController.DeliveryResultDto study,
+        PdfFont regular, PdfFont italic)
+    {
+        var images = study.Images;
+        if (images is null || images.Count == 0) return;
+
+        var table = new Table(UnitValue.CreatePercentArray(new float[] { 50, 50 }))
+            .UseAllAvailableWidth().SetMarginTop(10);
+        table.SetBorder(Border.NO_BORDER);
+
+        var added = 0;
+        foreach (var scan in images)
+        {
+            Image? picture;
+            try
+            {
+                var data = ImageDataFactory.Create(scan.Content);
+
+                // Sized by hand rather than left to auto-scale, which fits the
+                // width and lets the height fall where it may: a portrait scan
+                // then ate most of a page and pushed the signatures onto a
+                // second one that held nothing else. Whichever side binds
+                // first wins, so the aspect ratio is kept either way.
+                var ratio = data.GetHeight() / Math.Max(data.GetWidth(), 1f);
+                if (ScanWidth * ratio > ScanMaxHeight)
+                    picture = new Image(data).SetHeight(ScanMaxHeight).SetWidth(ScanMaxHeight / ratio);
+                else
+                    picture = new Image(data).SetWidth(ScanWidth).SetHeight(ScanWidth * ratio);
+
+                picture.SetHorizontalAlignment(HorizontalAlignment.CENTER);
+            }
+            catch
+            {
+                continue;
+            }
+
+            var cell = new Cell().SetBorder(Border.NO_BORDER).SetPadding(4);
+            cell.Add(picture);
+
+            if (!string.IsNullOrWhiteSpace(scan.Caption))
+                cell.Add(new Paragraph(scan.Caption.Trim())
+                    .SetFont(italic).SetFontSize(8).SetFontColor(Muted)
+                    .SetTextAlignment(TextAlignment.CENTER)
+                    .SetMarginTop(3).SetMarginBottom(0));
+
+            table.AddCell(cell);
+            added++;
+        }
+
+        if (added == 0) return;
+
+        // A lone image on the last row would otherwise stretch across both
+        // columns and come out twice the size of the others.
+        if (added % 2 == 1)
+            table.AddCell(new Cell().SetBorder(Border.NO_BORDER));
+
+        doc.Add(table);
+    }
+
     private void AddSections(
         Document doc,
         IReadOnlyList<ResultDeliveryController.DeliveryResultDto> results,
@@ -323,10 +550,22 @@ public class ResultSheetPdf
         return cell;
     }
 
+    /// <summary>
+    /// What to call whoever signed the readings on this sheet. A measured test
+    /// is run by a medical technologist; a study is read by a physician, and
+    /// labelling a radiologist's signature "Medical Technologist" misstates who
+    /// stood behind the opinion. A sheet carrying both keeps the technologist's
+    /// title, because that is the work the left-hand signature covers on it.
+    /// </summary>
+    private static string SignatoryRole(
+        IReadOnlyCollection<ResultDeliveryController.DeliveryResultDto> measured,
+        IReadOnlyCollection<ResultDeliveryController.DeliveryResultDto> studies) =>
+        measured.Count == 0 && studies.Count > 0 ? "Reading Physician" : "Medical Technologist";
+
     private void AddSignatures(
         Document doc,
         ResultDeliveryController.DeliveryDoctorDto doctor,
-        string medTech, byte[]? signatureImage,
+        string medTech, string signatoryRole, byte[]? signatureImage,
         PdfFont regular, PdfFont bold)
     {
         var table = new Table(UnitValue.CreatePercentArray(new float[] { 50, 50 }))
@@ -340,7 +579,7 @@ public class ResultSheetPdf
             .SetFont(bold).SetFontSize(9.5f)
             .SetBorderTop(new SolidBorder(Ink, 0.75f)).SetPaddingTop(4)
             .SetMarginLeft(20).SetMarginRight(20));
-        left.Add(new Paragraph("Medical Technologist").SetFont(regular).SetFontSize(8.5f).SetFontColor(Muted));
+        left.Add(new Paragraph(signatoryRole).SetFont(regular).SetFontSize(8.5f).SetFontColor(Muted));
         table.AddCell(left);
 
         // Right — signing doctor, scanned signature above the rule.
