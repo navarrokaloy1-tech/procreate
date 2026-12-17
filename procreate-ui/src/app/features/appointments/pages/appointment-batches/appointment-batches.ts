@@ -2,6 +2,7 @@ import { ChangeDetectorRef, Component, ElementRef, OnDestroy, OnInit, ViewChild 
 import { ActivatedRoute } from '@angular/router';
 import { CdkDragDrop, moveItemInArray, transferArrayItem } from '@angular/cdk/drag-drop';
 import { ApiService } from '../../../../core/services/api';
+import { AuthService } from '../../../../core/services/auth';
 import { PROCEDURE_BATCH_CARDS, PROCEDURE_SERVICES } from '../../appointment-services';
 
 export interface BatchSlot {
@@ -207,8 +208,20 @@ export class AppointmentBatchesComponent implements OnInit, OnDestroy {
   constructor(
     private api: ApiService,
     private cdr: ChangeDetectorRef,
-    private route: ActivatedRoute
+    private route: ActivatedRoute,
+    private auth: AuthService
   ) {}
+
+  /**
+   * Whether this session may arrange the day rather than only read it. The
+   * board is worth looking at either way — who is booked into which block,
+   * how much room is left — so a med tech keeps the view and loses the
+   * handles. The guards below are the safety net for anything reachable
+   * without a button, such as dragging a card.
+   */
+  get canEdit(): boolean {
+    return this.auth.canEditAppointments;
+  }
 
   ngOnInit(): void {
     this.route.queryParamMap.subscribe((params) => {
@@ -347,6 +360,8 @@ export class AppointmentBatchesComponent implements OnInit, OnDestroy {
    * the desk tells the patient rather than a place in a queue.
    */
   setSlotTime(slot: BatchSlot, time: string): void {
+    if (!this.canEdit) return;
+
     if (!time || time === this.timeOf(slot.scheduledAt)) return;
 
     this.isSaving = true;
@@ -526,6 +541,8 @@ export class AppointmentBatchesComponent implements OnInit, OnDestroy {
    * constant reload for something nobody else is waiting to read.
    */
   saveNote(slot: BatchSlot): void {
+    if (!this.canEdit) return;
+
     const note = (this.waitingDraft[slot.appointmentId] ?? slot.waitingNote ?? "").trim();
     if (note === (slot.waitingNote ?? "")) {
       delete this.waitingDraft[slot.appointmentId];
@@ -662,6 +679,8 @@ export class AppointmentBatchesComponent implements OnInit, OnDestroy {
   }
 
   onDrop(event: CdkDragDrop<BatchSlot[]>): void {
+    if (!this.canEdit) return;
+
     if (event.previousContainer === event.container && event.previousIndex === event.currentIndex) {
       return;
     }
@@ -763,6 +782,8 @@ export class AppointmentBatchesComponent implements OnInit, OnDestroy {
    * clinic's opening time on a day that runs differently.
    */
   openBlockCount(): void {
+    if (!this.canEdit) return;
+
     const ordered = this.orderedByStart();
 
     this.countForm = {
@@ -920,6 +941,8 @@ export class AppointmentBatchesComponent implements OnInit, OnDestroy {
   // ----------------------------------------------------------
 
   openEdit(batch: Batch): void {
+    if (!this.canEdit) return;
+
     this.editingBatch = batch;
     this.editingDurations.clear();
     this.form = {
@@ -1077,6 +1100,8 @@ export class AppointmentBatchesComponent implements OnInit, OnDestroy {
   }
 
   toggleClosed(batch: Batch): void {
+    if (!this.canEdit) return;
+
     this.isSaving = true;
     this.errorMessage = '';
 

@@ -4,6 +4,7 @@ import { Subject, catchError, debounceTime, distinctUntilChanged, of, switchMap 
 import { ApiService } from '../../../../core/services/api';
 import { ConfirmService } from '../../../../core/services/confirm';
 import { ToastService } from '../../../../core/services/toast';
+import { AuthService } from '../../../../core/services/auth';
 import { CONSULTATION_SERVICES, PROCEDURE_SERVICES } from '../../appointment-services';
 
 export interface Appointment {
@@ -257,8 +258,19 @@ export class AppointmentCalendarComponent implements OnInit {
     private cdr: ChangeDetectorRef,
     private confirm: ConfirmService,
     private toast: ToastService,
-    private route: ActivatedRoute
+    private route: ActivatedRoute,
+    private auth: AuthService
   ) {}
+
+  /**
+   * Whether this session may run the calendar rather than only read it. A
+   * med tech needs to see who is coming and what for, but booking, moving,
+   * re-statusing and archiving belong to the desk and the doctors. The API
+   * refuses them too; this keeps the page from offering what it would lose.
+   */
+  get canEdit(): boolean {
+    return this.auth.canEditAppointments;
+  }
 
   ngOnInit(): void {
     // Consultations and Procedures are the same component on two routes; the
@@ -646,6 +658,8 @@ export class AppointmentCalendarComponent implements OnInit {
   // ----------------------------------------------------------
 
   changeStatus(appointment: Appointment, status: string): void {
+    if (!this.canEdit) return;
+
     this.api
       .patch<Appointment>(`appointments/${appointment.id}/status`, { status })
       .subscribe({
@@ -661,6 +675,8 @@ export class AppointmentCalendarComponent implements OnInit {
   }
 
   async archive(appointment: Appointment): Promise<void> {
+    if (!this.canEdit) return;
+
     const confirmed = await this.confirm.ask({
       title: 'Archive appointment',
       message: `Archive ${appointment.appointmentCode}?`,
@@ -694,6 +710,10 @@ export class AppointmentCalendarComponent implements OnInit {
   }
 
   openModal(): void {
+    // Double-clicking a day reaches this without passing a button, so the
+    // read-only check has to live here rather than only in the template.
+    if (!this.canEdit) return;
+
     this.isModalOpen = true;
     this.modalError = '';
     this.patientQuery = '';

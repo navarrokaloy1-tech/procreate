@@ -81,7 +81,7 @@
     <button
       type="button"
       class="btn btn-secondary batch-bar__blocks"
-      *ngIf="!isProcedureMode"
+      *ngIf="!isProcedureMode && canEdit"
       (click)="openBlockCount()"
     >
       <app-icon name="clock" [size]="14"></app-icon>
@@ -118,7 +118,7 @@
       for booking, or add them to the weekly pattern so every
       {{ selectedDate | date: 'EEEE' }} inherits them.
     </p>
-    <button type="button" class="btn btn-primary" (click)="openBlockCount()">
+    <button type="button" class="btn btn-primary" *ngIf="canEdit" (click)="openBlockCount()">
       Split this day into blocks
     </button>
   </div>
@@ -178,6 +178,7 @@
           <button
             type="button"
             class="tool-btn"
+            *ngIf="canEdit"
             (click)="toggleClosed(batch)"
             [attr.aria-label]="batch.isClosed ? 'Reopen this block' : 'Close this block'"
             [title]="batch.isClosed ? 'Reopen for bookings' : 'Close for bookings'"
@@ -187,6 +188,7 @@
           <button
             type="button"
             class="tool-btn"
+            *ngIf="canEdit"
             (click)="openEdit(batch)"
             aria-label="Edit this block"
             title="Edit times and service durations"
@@ -229,13 +231,14 @@
               class="slot"
               *ngFor="let slot of queue.slots; trackBy: trackSlot"
               cdkDrag
+              [cdkDragDisabled]="!canEdit"
               [cdkDragData]="slot"
               [class.slot--released]="isReleased(slot.status)"
               [class.slot--arrived]="slot.hasArrived"
             >
               <div class="slot__placeholder" *cdkDragPlaceholder></div>
 
-              <span class="slot__handle" cdkDragHandle aria-label="Drag to reorder">
+              <span class="slot__handle" *ngIf="canEdit" cdkDragHandle aria-label="Drag to reorder">
                 <app-icon name="grip-vertical" [size]="16"></app-icon>
               </span>
 
@@ -272,6 +275,7 @@
                   rows="2"
                   maxlength="200"
                   placeholder="Stepped out? Note it here"
+                  [readonly]="!canEdit"
                   [value]="noteFor(slot)"
                   (input)="onNoteInput(slot, $any($event.target).value)"
                   (blur)="saveNote(slot)"
@@ -362,7 +366,7 @@
             class="form-control slot__time"
             [value]="row.time"
             (change)="setSlotTime(row.slot, $any($event.target).value)"
-            [disabled]="isSaving || isReleased(row.slot.status)"
+            [disabled]="isSaving || isReleased(row.slot.status) || !canEdit"
             [attr.aria-label]="'Time for ' + row.slot.patientName"
           />
 
@@ -387,6 +391,7 @@
                 rows="2"
                 maxlength="200"
                 placeholder="Stepped out? Note it here"
+                [readonly]="!canEdit"
                 [value]="noteFor(row.slot)"
                 (input)="onNoteInput(row.slot, $any($event.target).value)"
                 (blur)="saveNote(row.slot)"

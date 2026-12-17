@@ -10,7 +10,10 @@
       </div>
     </div>
 
-    <div class="page-hero__actions">
+    <!-- Everything that writes to the shelves is the administrator's. Med
+         techs and the front desk open this page to look things up, so the
+         page itself stays; only these go. The API refuses them too. -->
+    <div class="page-hero__actions" *ngIf="canEdit">
       <span class="manage-wrap">
         <button type="button" class="btn btn-hero-ghost" (click)="toggleManage($event)">
           <app-icon name="settings" [size]="16"></app-icon>
@@ -311,7 +314,7 @@
             </td>
 
             <td class="text-right">
-              <div class="table-actions">
+              <div class="table-actions" *ngIf="canEdit">
                 <button
                   type="button"
                   class="table-actions__btn"
@@ -364,7 +367,7 @@
           Clear filters
         </button>
         <ng-template #addFirstItem>
-          <button type="button" class="btn btn-primary" (click)="openAddItem()">
+          <button type="button" class="btn btn-primary" *ngIf="canEdit" (click)="openAddItem()">
             <app-icon name="plus" [size]="16"></app-icon>
             Add Item
           </button>
@@ -946,7 +949,7 @@
     <div class="modal-sheet__foot">
       <span class="modal-sheet__foot-spacer"></span>
       <button type="button" class="btn btn-secondary" (click)="closeSheet()">Close</button>
-      <button type="button" class="btn btn-primary" (click)="openAddSupplier()">
+      <button type="button" class="btn btn-primary" *ngIf="canEdit" (click)="openAddSupplier()">
         <app-icon name="plus" [size]="16"></app-icon>
         Add Supplier
       </button>

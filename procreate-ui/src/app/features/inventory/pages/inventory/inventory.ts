@@ -5,6 +5,7 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { ApiService } from '../../../../core/services/api';
 import { ConfirmService } from '../../../../core/services/confirm';
 import { ToastService } from '../../../../core/services/toast';
+import { AuthService } from '../../../../core/services/auth';
 
 export interface InventoryItem {
   id: number;
@@ -219,8 +220,19 @@ export class InventoryComponent implements OnInit, OnDestroy {
     private cdr: ChangeDetectorRef,
     private toast: ToastService,
     private confirm: ConfirmService,
-    private route: ActivatedRoute
+    private route: ActivatedRoute,
+    private auth: AuthService
   ) {}
+
+  /**
+   * Whether this session may write to the shelves. Med techs and the front
+   * desk read Inventory — what is left, what expires when, which supplier it
+   * came from — without being able to change it. The API refuses them as
+   * well; this only keeps the page from offering an action it would lose.
+   */
+  get canEdit(): boolean {
+    return this.auth.canEditInventory;
+  }
 
   ngOnInit(): void {
     this.subscriptions.add(

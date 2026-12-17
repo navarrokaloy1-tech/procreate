@@ -136,6 +136,7 @@ public class InventoryController : ControllerBase
     }
 
     [HttpPost("items")]
+    [Authorize(Roles = Roles.StockKeepers)]
     public async Task<IActionResult> CreateItem([FromBody] InventoryItemRequest request)
     {
         var error = Validate(request);
@@ -151,6 +152,7 @@ public class InventoryController : ControllerBase
     }
 
     [HttpPut("items/{id:int}")]
+    [Authorize(Roles = Roles.StockKeepers)]
     public async Task<IActionResult> UpdateItem(int id, [FromBody] InventoryItemRequest request)
     {
         var item = await _db.InventoryItems.FirstOrDefaultAsync(i => i.Id == id);
@@ -172,6 +174,7 @@ public class InventoryController : ControllerBase
     /// never allowed below zero. Recorded in the ledger with its reason.
     /// </summary>
     [HttpPost("items/{id:int}/stock")]
+    [Authorize(Roles = Roles.StockKeepers)]
     public async Task<IActionResult> AdjustStock(int id, [FromBody] StockAdjustmentRequest request)
     {
         var item = await _db.InventoryItems.FirstOrDefaultAsync(i => i.Id == id);
@@ -194,6 +197,7 @@ public class InventoryController : ControllerBase
 
     /// <summary>Receives stock in, as a dated lot carrying its own expiry.</summary>
     [HttpPost("items/{id:int}/stock-in")]
+    [Authorize(Roles = Roles.StockKeepers)]
     public async Task<IActionResult> StockIn(int id, [FromBody] StockInRequest request)
     {
         var item = await _db.InventoryItems.FirstOrDefaultAsync(i => i.Id == id);
@@ -210,6 +214,7 @@ public class InventoryController : ControllerBase
 
     /// <summary>Issues stock out by hand — used, dispensed or discarded.</summary>
     [HttpPost("items/{id:int}/stock-out")]
+    [Authorize(Roles = Roles.StockKeepers)]
     public async Task<IActionResult> StockOut(int id, [FromBody] StockOutRequest request)
     {
         var item = await _db.InventoryItems.FirstOrDefaultAsync(i => i.Id == id);
@@ -417,6 +422,7 @@ public class InventoryController : ControllerBase
     /// service depends on is kept so the recipe does not lose a line.
     /// </summary>
     [HttpDelete("items/{id:int}")]
+    [Authorize(Roles = Roles.StockKeepers)]
     public async Task<IActionResult> DeleteItem(int id)
     {
         var item = await _db.InventoryItems.FirstOrDefaultAsync(i => i.Id == id);
@@ -461,6 +467,7 @@ public class InventoryController : ControllerBase
     }
 
     [HttpPost("categories")]
+    [Authorize(Roles = Roles.StockKeepers)]
     public async Task<IActionResult> CreateCategory([FromBody] NamedRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Name))
@@ -478,6 +485,7 @@ public class InventoryController : ControllerBase
     }
 
     [HttpDelete("categories/{id:int}")]
+    [Authorize(Roles = Roles.StockKeepers)]
     public async Task<IActionResult> DeleteCategory(int id)
     {
         var category = await _db.InventoryCategories.FirstOrDefaultAsync(c => c.Id == id);
@@ -518,6 +526,7 @@ public class InventoryController : ControllerBase
     }
 
     [HttpPost("suppliers")]
+    [Authorize(Roles = Roles.StockKeepers)]
     public async Task<IActionResult> CreateSupplier([FromBody] SupplierRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Name))

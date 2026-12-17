@@ -2,6 +2,7 @@ using System.Text.Json;
 using ProCreateApi.Data;
 using ProCreateApi.Models;
 using ProCreateApi.Services.Appointments;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -154,6 +155,7 @@ public class AppointmentBatchesController : ControllerBase
     /// nudging them down one place, and both are applied atomically.
     /// </summary>
     [HttpPost("arrange")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> Arrange([FromBody] ArrangeRequest request)
     {
         var day = request.Date.Date;
@@ -246,6 +248,7 @@ public class AppointmentBatchesController : ControllerBase
     /// and only if the extra time still fits the block it sits in.
     /// </summary>
     [HttpPut("slots/{appointmentId:int}/duration")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> SetSlotDuration(
         int appointmentId, [FromBody] SlotDurationRequest request)
     {
@@ -311,6 +314,7 @@ public class AppointmentBatchesController : ControllerBase
     /// Saved on its own so typing it never disturbs the running order.
     /// </summary>
     [HttpPut("slots/{appointmentId:int}/note")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> SetSlotNote(
         int appointmentId, [FromBody] SlotNoteRequest request)
     {
@@ -330,6 +334,7 @@ public class AppointmentBatchesController : ControllerBase
     }
 
     [HttpPut("slots/{appointmentId:int}/time")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> SetSlotTime(
         int appointmentId, [FromBody] SlotTimeRequest request)
     {
@@ -359,6 +364,7 @@ public class AppointmentBatchesController : ControllerBase
 
     /// <summary>Adjusts a single day's block without touching the template.</summary>
     [HttpPut("{id}")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> Update(int id, [FromBody] BatchWriteRequest request)
     {
         var batch = await _db.AppointmentBatches
@@ -409,6 +415,7 @@ public class AppointmentBatchesController : ControllerBase
     /// mid-shift state (two blocks momentarily sharing a start) never persists.
     /// </summary>
     [HttpPut("day")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> UpdateDayTimes([FromBody] DayTimesRequest request)
     {
         var day = request.Date.Date;
@@ -468,6 +475,7 @@ public class AppointmentBatchesController : ControllerBase
     /// and are simply let go of.
     /// </summary>
     [HttpPut("day/blocks")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> SetDayBlocks([FromBody] DayBlockCountRequest request)
     {
         var day = request.Date.Date;
@@ -560,6 +568,7 @@ public class AppointmentBatchesController : ControllerBase
 
     /// <summary>Adds a one-off block to a date — an extra evening session, say.</summary>
     [HttpPost]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> Create(
         [FromQuery] DateTime date, [FromBody] BatchWriteRequest request)
     {
@@ -587,6 +596,7 @@ public class AppointmentBatchesController : ControllerBase
 
     /// <summary>Removes an empty block. One with patients has to be emptied first.</summary>
     [HttpDelete("{id}")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> Delete(int id)
     {
         var batch = await _db.AppointmentBatches
@@ -628,6 +638,7 @@ public class AppointmentBatchesController : ControllerBase
     /// the blocks they were given — this only changes what future days inherit.
     /// </summary>
     [HttpPut("templates/{dayOfWeek:int}")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> ReplaceTemplates(int dayOfWeek, [FromBody] List<BatchWriteRequest> rows)
     {
         if (dayOfWeek is < 0 or > 6)

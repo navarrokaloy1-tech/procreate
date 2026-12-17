@@ -23,6 +23,12 @@ public static class Roles
     /// <summary>The front desk. The only role that may edit a patient's personal information.</summary>
     public const string Secretary = "Secretary";
 
+    /// <summary>
+    /// The lab bench and imaging. Stored as "Staff" because that is what
+    /// every existing account, token and authorize attribute already says;
+    /// only what people are shown is "Med Tech". Renaming the key would
+    /// strand every account held under the old one.
+    /// </summary>
     public const string Staff = "Staff";
     public const string Cashier = "Cashier";
 
@@ -42,6 +48,24 @@ public static class Roles
     public const string Administrative = Admin;
 
     /// <summary>
+    /// Roles that may run the calendar: book an appointment, move it, change
+    /// its status or take it off the day. A med tech reads the calendar -
+    /// they need to know who is coming and what for - but does not run it,
+    /// so <see cref="Staff"/> is deliberately not here. Arriving for a
+    /// procedure is recorded from the Diagnostics board instead, where the
+    /// person doing the study presses Start Study.
+    /// </summary>
+    public const string Schedulers = Admin + "," + Doctor + "," + Secretary;
+
+    /// <summary>
+    /// Roles that may change what the clinic holds in stock: add an item,
+    /// correct a count, receive a delivery, retire a line. Everybody else who
+    /// can open Inventory reads it, so a shelf is only ever written to by one
+    /// pair of hands and the ledger stays worth reading.
+    /// </summary>
+    public const string StockKeepers = Admin;
+
+    /// <summary>
     /// Roles the console understands, in the order the account screen lists
     /// them. A role outside this set would leave its holder with no nav.
     /// </summary>
@@ -51,7 +75,7 @@ public static class Roles
             [Admin] = "Clinic Administrator",
             [Doctor] = "Doctor",
             [Secretary] = "Secretary",
-            [Staff] = "Staff",
+            [Staff] = "Med Tech",
             [Cashier] = "Cashier"
         };
 

@@ -2,6 +2,7 @@ using ProCreateApi.Data;
 using ProCreateApi.Models;
 using ProCreateApi.Services.Appointments;
 using ProCreateApi.Services.Scheduling;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -132,6 +133,7 @@ public class AppointmentsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> Create([FromBody] AppointmentWriteRequest request)
     {
         var service = string.IsNullOrWhiteSpace(request.Service)
@@ -177,6 +179,7 @@ public class AppointmentsController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> Update(int id, [FromBody] AppointmentWriteRequest request)
     {
         var appointment = await _db.Appointments.FindAsync(id);
@@ -223,6 +226,7 @@ public class AppointmentsController : ControllerBase
     }
 
     [HttpPatch("{id}/status")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] Dictionary<string, string> body)
     {
         if (!body.TryGetValue("status", out var status) || !Statuses.Contains(status))
@@ -246,6 +250,7 @@ public class AppointmentsController : ControllerBase
 
     /// <summary>Archive rather than delete, so history stays auditable.</summary>
     [HttpPatch("{id}/archive")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> Archive(int id, [FromBody] Dictionary<string, bool> body)
     {
         var appointment = await _db.Appointments.FindAsync(id);
@@ -257,6 +262,7 @@ public class AppointmentsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = Roles.Schedulers)]
     public async Task<IActionResult> Delete(int id)
     {
         var appointment = await _db.Appointments.FindAsync(id);

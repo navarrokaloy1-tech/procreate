@@ -189,6 +189,31 @@ export class AuthService {
     return this.is(ROLES.doctor);
   }
 
+  /** The lab bench and imaging. Reads the calendar and the shelves, writes to neither. */
+  get isMedTech(): boolean {
+    return this.is(ROLES.staff);
+  }
+
+  /**
+   * Who may change what the clinic holds in stock. Med techs and the front
+   * desk open Inventory to look things up — what is left, what expires when
+   * — but a count is only ever corrected by the administrator, so the ledger
+   * stays worth reading. The API refuses the rest; this only decides which
+   * buttons are drawn.
+   */
+  get canEditInventory(): boolean {
+    return this.isAdministrator;
+  }
+
+  /**
+   * Who may run the calendar: book, move, re-time, change a status, archive.
+   * A med tech sees the day but does not arrange it. Recording that a
+   * procedure is under way is done from the Diagnostics board instead.
+   */
+  get canEditAppointments(): boolean {
+    return !this.isMedTech;
+  }
+
   logout() {
     // A patient belongs back on the portal sign-in, not the staff one.
     const target = this.isPatient ? '/portal/login' : '/login';

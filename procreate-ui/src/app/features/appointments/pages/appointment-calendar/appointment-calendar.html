@@ -21,11 +21,13 @@
         </select>
         <span class="select-field__caret"><app-icon name="chevron-down" [size]="15"></app-icon></span>
       </span>
-      <button type="button" class="btn btn-hero-ghost" (click)="openHolidays()">
+      <!-- Running the calendar is the desk's and the doctors'. A med tech
+           reads it: the filters, the views and the day list all stay. -->
+      <button type="button" class="btn btn-hero-ghost" *ngIf="canEdit" (click)="openHolidays()">
         <app-icon name="calendar" [size]="16"></app-icon>
         Holidays
       </button>
-      <button type="button" class="btn btn-hero" (click)="openModal()">
+      <button type="button" class="btn btn-hero" *ngIf="canEdit" (click)="openModal()">
         <app-icon name="plus" [size]="16"></app-icon>
         New Appointment
       </button>
@@ -217,7 +219,12 @@
           </button>
         </span>
 
-        <button type="button" class="btn btn-sm btn-primary" (click)="openModalForDate(selectedDate)">
+        <button
+          type="button"
+          class="btn btn-sm btn-primary"
+          *ngIf="canEdit"
+          (click)="openModalForDate(selectedDate)"
+        >
           <app-icon name="plus" [size]="14"></app-icon>
           New
         </button>
@@ -253,7 +260,9 @@
         <span class="pill day-row__pill" [class]="'pill day-row__pill ' + statusClass(appointment.status)">
           {{ statusLabel(appointment.status) }}
         </span>
-        <span class="select-field select-field--sm day-row__status">
+        <!-- The status pill above still says where the patient is; only
+             moving them along is withheld. -->
+        <span class="select-field select-field--sm day-row__status" *ngIf="canEdit">
           <select
             [ngModel]="appointment.status"
             (ngModelChange)="changeStatus(appointment, $event)"
