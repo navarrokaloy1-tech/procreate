@@ -711,6 +711,9 @@ export class ResultEntry implements OnInit, OnDestroy {
 
   stagePill(stage: string): string {
     switch (stage) {
+      // The patient has not come in for this one yet.
+      case 'Booked':
+        return 'pill pill--neutral';
       case 'Pending':
         return 'pill pill--warning';
       case 'In Progress':

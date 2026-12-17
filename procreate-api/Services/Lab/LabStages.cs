@@ -29,6 +29,15 @@ public static class LabStages
     public const string AllOrders = "All Orders";
 
     // --- Stored statuses (what the row holds) ---
+
+    /// <summary>
+    /// A study raised from a booking the patient has not come in for. It is
+    /// its own label as well as its own status: a sonologist glancing at the
+    /// Pending tab has to be able to tell the patient who is at the desk from
+    /// the one due on Thursday. See <see cref="LabOrder.BookedStatus"/>.
+    /// </summary>
+    public const string Booked = "Booked";
+
     public const string Ordered = "Ordered";
     public const string Collected = "Collected";
     public const string Resulted = "Resulted";
@@ -44,6 +53,9 @@ public static class LabStages
     /// <summary>The stage label for a stored status, in this department's flow.</summary>
     public static string For(string status, string? department) => status switch
     {
+        // Booked reads as itself: it is waiting like a Pending order, but
+        // nobody should start it until the patient is here.
+        Booked => Booked,
         Ordered => Pending,
         Collected => InProgress,
         // The laboratory's encoded-but-unreleased work is still in progress.
@@ -64,7 +76,9 @@ public static class LabStages
 
         return stage switch
         {
-            Pending => new[] { Ordered },
+            // Both kinds of waiting work sit on the Pending tab, so a
+            // department sees its whole queue in one place.
+            Pending => new[] { Ordered, Booked },
             InProgress when laboratory || everyDepartment => new[] { Collected, Resulted },
             InProgress => new[] { Collected },
             // Asked of the laboratory this matches nothing, which is right:

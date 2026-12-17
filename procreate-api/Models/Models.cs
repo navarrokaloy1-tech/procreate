@@ -157,6 +157,11 @@ public class VisitCharge : IChargeLine
     public string CreatedBy { get; set; } = string.Empty;
 
     bool IChargeLine.IsCancelled => CancelledAt is not null;
+
+    // A service is owed for the moment it is raised: unlike a study, there is
+    // no booking step to wait through.
+    bool IChargeLine.IsBillable => CancelledAt is null;
+
     string IChargeLine.LineDescription => Description;
     string IChargeLine.Kind => ChargeKinds.Service;
 }
@@ -184,6 +189,16 @@ public interface IChargeLine
     decimal ChargedAmount { get; }
     decimal AmountPaid { get; set; }
     bool IsCancelled { get; }
+
+    /// <summary>
+    /// Whether the clinic is owed for this line yet. A cancelled line never
+    /// is; nor is a study that is only booked, because the patient has not
+    /// had it. Everything that totals, allocates or settles money reads this
+    /// rather than <see cref="IsCancelled"/>, so a booking can sit on the
+    /// diagnostic board without appearing on anybody's bill.
+    /// </summary>
+    bool IsBillable { get; }
+
     string LineDescription { get; }
 
     /// <summary>See <see cref="ChargeKinds"/>.</summary>
@@ -380,6 +395,23 @@ public class LabOrder : IChargeLine
     bool IChargeLine.IsCancelled =>
         CancelledAt is not null ||
         string.Equals(Status, "Cancelled", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The status of a study raised from a booking the patient has not come
+    /// in for yet. It puts the study on the diagnostic board - which is the
+    /// point, so staff can see what the day holds - while keeping it off the
+    /// visit total, because a scan nobody has had is not money owed. It
+    /// becomes <c>Ordered</c> when the patient arrives, and that is when the
+    /// clinic starts being owed for it.
+    /// </summary>
+    public const string BookedStatus = "Booked";
+
+    /// <summary>Whether this study is still only a booking.</summary>
+    public bool IsBooked =>
+        string.Equals(Status, BookedStatus, StringComparison.OrdinalIgnoreCase);
+
+    bool IChargeLine.IsBillable => !((IChargeLine)this).IsCancelled && !IsBooked;
+
     string IChargeLine.LineDescription => LabTest?.Name ?? string.Empty;
     string IChargeLine.Kind => ChargeKinds.Test;
 

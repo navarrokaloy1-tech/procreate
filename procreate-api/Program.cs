@@ -568,6 +568,14 @@ using (var scope = app.Services.CreateScope())
     // test: a procedure the calendar can book is no use until it is a service.
     ProcedureCatalogue.Ensure(db);
     CatalogueReconciler.Reconcile(db);
+
+    // Last, because it needs those tests to exist: procedures that were
+    // already under way when the calendar and the diagnostic console were
+    // joined up never had an order raised for them, since that only happens
+    // as a status changes. One idempotent pass catches them up.
+    await scope.ServiceProvider
+        .GetRequiredService<ProcedureOrdering>()
+        .BackfillAsync();
 }
 
 if (app.Environment.IsDevelopment())

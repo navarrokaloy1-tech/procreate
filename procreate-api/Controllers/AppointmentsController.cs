@@ -165,6 +165,14 @@ public class AppointmentsController : ControllerBase
         _db.Appointments.Add(appointment);
         await _db.SaveChangesAsync();
 
+        // Booking a procedure puts the study on the diagnostic board straight
+        // away, so the department sees what its day holds instead of finding
+        // out when the patient walks in. Raised as Booked, so it is on the
+        // board without being on anybody's bill. Saved after the appointment
+        // because the study's barcode quotes its id.
+        await _procedures.EnsureOrderAsync(appointment);
+        await _db.SaveChangesAsync();
+
         return CreatedAtAction(nameof(GetById), new { id = appointment.Id }, await ReloadAsync(appointment.Id));
     }
 
@@ -203,6 +211,13 @@ public class AppointmentsController : ControllerBase
         appointment.ChiefComplaint = request.ChiefComplaint?.Trim() ?? "";
         appointment.Notes = request.Notes?.Trim() ?? "";
 
+        // The edit form can move an appointment to CheckedIn too, and it can
+        // switch a consultation to a procedure. Either way the patient is
+        // here for a study, so raise it from this path as well - otherwise
+        // whether the scan reaches the Diagnostics board depends on which
+        // screen the clerk happened to use.
+        await _procedures.EnsureOrderAsync(appointment);
+
         await _db.SaveChangesAsync();
         return Ok(await ReloadAsync(id));
     }
@@ -218,10 +233,11 @@ public class AppointmentsController : ControllerBase
 
         appointment.Status = status;
 
-        // Arriving for a procedure raises the diagnostic order for it, so the
-        // study appears on the Diagnostics board to be read, have its images
-        // filed and be printed. Idempotent, so moving a patient on from
-        // CheckedIn to InProgress does not order the scan a second time.
+        // Moving a booking along moves its study with it: arriving turns a
+        // booked scan into an order the department works through and the
+        // cashier can charge for, and calling the appointment off cancels a
+        // scan that had not started. Idempotent, so going from CheckedIn to
+        // InProgress does not order the scan a second time.
         await _procedures.EnsureOrderAsync(appointment);
 
         await _db.SaveChangesAsync();

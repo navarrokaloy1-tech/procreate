@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ProCreateApi.Controllers;
 using ProCreateApi.Models;
+using ProCreateApi.Services.Billing;
 using ProCreateApi.Services.Inventory;
 using ProCreateApi.Services.Lab;
 
@@ -210,5 +211,43 @@ public class DiagnosticsConsoleTests : IDisposable
             .GetOrders(LabStages.Completed, Departments.Laboratory, null)));
         Assert.Empty(Rows(await Console()
             .GetOrders(LabStages.ForReading, Departments.Laboratory, null)));
+    }
+
+    // --- Studies the patient has only booked ----------------------------
+
+    [Fact]
+    public async Task A_booked_study_shows_on_the_pending_tab()
+    {
+        var patient = _clinic.AddPatient("Trae", "Young");
+        _clinic.AddOrder(patient, Departments.Imaging, "Ultrasound", LabOrder.BookedStatus);
+
+        var row = Rows(await Console().GetOrders(LabStages.Pending, Departments.Imaging, null)).Single();
+
+        // On the board where the department can see it, badged as a booking
+        // so nobody starts a scan whose patient is not here.
+        Assert.Equal(LabStages.Booked, Payload.Value<string>(row, "stage"));
+    }
+
+    [Fact]
+    public async Task Starting_a_booked_study_is_what_starts_charging_for_it()
+    {
+        var patient = _clinic.AddPatient("Trae", "Young");
+        var order = _clinic.AddOrder(patient, Departments.Imaging, "Ultrasound", LabOrder.BookedStatus);
+        order.ChargedAmount = 1200m;
+        _clinic.Db.SaveChanges();
+
+        var visit = _clinic.Db.Visits.Single(v => v.Id == order.VisitId);
+        VisitCharges.RecomputeOrders(visit, new[] { order });
+        _clinic.Db.SaveChanges();
+        Assert.Equal(0m, visit.TotalAmount);
+
+        await Console().CollectSpecimen(order.Id);
+
+        // The sonologist starting the study is itself proof the patient is
+        // here, even if nobody moved the appointment along.
+        _clinic.Db.ChangeTracker.Clear();
+        var after = _clinic.Db.Visits.Single(v => v.Id == order.VisitId);
+        Assert.Equal(1200m, after.TotalAmount);
+        Assert.Equal("Unpaid", after.PaymentStatus);
     }
 }

@@ -529,10 +529,28 @@ public class LabController : ControllerBase
     [HttpPost("orders/{id}/collect")]
     public async Task<IActionResult> CollectSpecimen(int id)
     {
-        var order = await _db.LabOrders.FindAsync(id);
+        var order = await _db.LabOrders
+            .Include(o => o.Visit)
+            .FirstOrDefaultAsync(o => o.Id == id);
         if (order is null) return NotFound();
+
+        // Starting the work is itself proof the patient is here, so a study
+        // that was only booked becomes chargeable now even if nobody moved
+        // the appointment on. Without this the scan would be performed, read
+        // and released while the visit still said it was owed nothing.
+        var wasBooked = order.IsBooked;
+
         order.Status = "Collected";
         order.CollectedAt = DateTime.UtcNow;
+
+        if (wasBooked)
+        {
+            var siblings = await _db.LabOrders.Where(o => o.VisitId == order.VisitId).ToListAsync();
+            var services = await _db.VisitCharges.Where(c => c.VisitId == order.VisitId).ToListAsync();
+            VisitCharges.Recompute(
+                order.Visit, siblings.Cast<IChargeLine>().Concat(services).ToList());
+        }
+
         await _db.SaveChangesAsync();
         return Ok(order);
     }

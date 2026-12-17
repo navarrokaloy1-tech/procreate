@@ -79,7 +79,7 @@ public class BillingController : ControllerBase
         // What the visit's live charges were priced at when they were raised.
         // Cancelled ones are left out - they used to be billed for, because
         // this summed every order on the visit at today's catalogue price.
-        var subTotal = lines.Where(l => !l.IsCancelled).Sum(l => l.ChargedAmount);
+        var subTotal = lines.Where(l => l.IsBillable).Sum(l => l.ChargedAmount);
         var discount = Math.Max(req.DiscountAmount, 0);
         var total = subTotal - discount;
 

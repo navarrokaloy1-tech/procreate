@@ -458,6 +458,10 @@ export class LabOrders implements OnInit, OnDestroy {
 
   stagePill(stage: string): string {
     switch (stage) {
+      // Quieter than Pending on purpose: the patient is not here yet, so the
+      // row is something to know about rather than something to act on.
+      case 'Booked':
+        return 'pill pill--neutral';
       case 'Pending':
         return 'pill pill--warning';
       case 'In Progress':

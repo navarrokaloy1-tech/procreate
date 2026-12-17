@@ -14,11 +14,14 @@ namespace ProCreateApi.Services.Billing;
 /// </summary>
 public static class VisitCharges
 {
-    /// <summary>A cancelled test is not chargeable. Nothing else excuses one.</summary>
-    public static bool IsChargeable(LabOrder order) => !((IChargeLine)order).IsCancelled;
+    /// <summary>
+    /// A cancelled test is not chargeable, and neither is one the patient has
+    /// only booked - that study has not happened yet.
+    /// </summary>
+    public static bool IsChargeable(LabOrder order) => ((IChargeLine)order).IsBillable;
 
     /// <summary>A cancelled service is not chargeable either.</summary>
-    public static bool IsChargeable(VisitCharge charge) => !((IChargeLine)charge).IsCancelled;
+    public static bool IsChargeable(VisitCharge charge) => ((IChargeLine)charge).IsBillable;
 
     /// <summary>The sum of what the visit's live tests were charged at.</summary>
     public static decimal ChargeableTotal(IEnumerable<LabOrder> orders) =>

@@ -107,4 +107,32 @@ public class LabStagesTests
         Assert.Equal(new[] { LabStages.Resulted },
             LabStages.StatusesFor(LabStages.ForReading, Departments.Imaging));
     }
+
+    // --- Studies that are only booked -----------------------------------
+
+    [Fact]
+    public void A_booked_study_waits_on_the_pending_tab()
+    {
+        var statuses = LabStages.StatusesFor(LabStages.Pending, Departments.Imaging);
+
+        // A department wants its whole queue in one place, whether the
+        // patient is at the desk now or due on Thursday.
+        Assert.Contains(LabStages.Ordered, statuses);
+        Assert.Contains(LabStages.Booked, statuses);
+    }
+
+    [Fact]
+    public void A_booked_study_still_reads_as_booked()
+    {
+        // Sharing the tab must not mean sharing the badge: nobody should
+        // start a scan whose patient has not arrived.
+        Assert.Equal(LabStages.Booked, LabStages.For(LabStages.Booked, Departments.Imaging));
+        Assert.Equal(LabStages.Pending, LabStages.For(LabStages.Ordered, Departments.Imaging));
+    }
+
+    [Fact]
+    public void The_booked_label_matches_the_status_the_order_holds()
+    {
+        Assert.Equal(LabOrder.BookedStatus, LabStages.Booked);
+    }
 }

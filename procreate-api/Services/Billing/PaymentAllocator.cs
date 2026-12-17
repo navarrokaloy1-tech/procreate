@@ -41,7 +41,7 @@ public static class PaymentAllocator
     /// </summary>
     public static IEnumerable<IChargeLine> InSpendingOrder(IEnumerable<IChargeLine> lines) =>
         lines
-            .Where(l => !l.IsCancelled)
+            .Where(l => l.IsBillable)
             .OrderBy(l => l.Id <= 0 ? int.MaxValue : l.Id)
             .ThenBy(l => l.Kind == ChargeKinds.Test ? 0 : 1);
 
@@ -83,7 +83,10 @@ public static class PaymentAllocator
         foreach (var line in chosen.Concat(InSpendingOrder(fallback)).Distinct())
         {
             if (pot <= 0) break;
-            if (line.IsCancelled) continue;
+
+            // A cancelled line, or a study still only booked, takes nothing:
+            // money must not land on work the clinic is not owed for.
+            if (!line.IsBillable) continue;
 
             var share = Math.Min(pot, BalanceOf(line));
             line.AmountPaid += share;
@@ -133,7 +136,9 @@ public static class PaymentAllocator
         foreach (var line in allLines.Where(l => l.IsCancelled))
             ReleaseToCredit(visit, line);
 
-        var live = allLines.Where(l => !l.IsCancelled).ToList();
+        // Only what the clinic is actually owed for. A booking the patient
+        // has not come in for is on the board but not on the bill.
+        var live = allLines.Where(l => l.IsBillable).ToList();
 
         visit.TotalAmount = live.Sum(l => l.ChargedAmount);
         visit.AmountPaid = live.Sum(l => l.AmountPaid) + visit.UnallocatedCredit;

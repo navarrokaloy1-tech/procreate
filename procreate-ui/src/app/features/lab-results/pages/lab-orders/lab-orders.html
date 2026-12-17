@@ -198,8 +198,10 @@
 
           <td class="text-center">
             <div class="row-actions" (click)="$event.stopPropagation()">
+              <!-- A booked study starts the same way, and starting it is
+                   what tells the clinic the patient turned up. -->
               <button
-                *ngIf="order.stage === 'Pending'"
+                *ngIf="order.stage === 'Pending' || order.stage === 'Booked'"
                 type="button"
                 class="btn btn-sm btn-primary"
                 (click)="collectSpecimen(order)"
