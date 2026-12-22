@@ -366,7 +366,9 @@ export class UserListComponent implements OnInit, OnDestroy {
         return 'pill pill--primary';
       case 'Doctor':
         return 'pill pill--info';
-      case 'Cashier':
+      case 'Secretary':
+        // The warning pill was the cashier's. The role was folded into this
+        // one, and the colour came with it rather than going unused.
         return 'pill pill--warning';
       default:
         return 'pill';

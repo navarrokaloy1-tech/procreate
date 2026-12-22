@@ -117,7 +117,7 @@ describe('PatientDetail', () => {
   });
 
   it('offers it to nobody else, and refuses it if asked anyway', () => {
-    for (const role of [ROLES.doctor, ROLES.admin, ROLES.staff, ROLES.cashier]) {
+    for (const role of [ROLES.doctor, ROLES.admin, ROLES.staff]) {
       const { component } = chartFor(role);
 
       expect(component.canEditPersonalInfo).toBe(false);

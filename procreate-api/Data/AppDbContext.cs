@@ -74,6 +74,11 @@ public class AppDbContext : DbContext
                 PasswordHash = BCrypt.Net.BCrypt.HashPassword("cashier123"),
                 FullName = "John Doe",
                 FirstName = "John", LastName = "Doe",
+                // The retired cashier key. Left exactly as seeded because
+                // changing it would mean a migration that rewrites the role
+                // on every clinic's copy of this row, and there is nothing to
+                // gain: Roles.Normalise signs this account in as the
+                // secretary the role was folded into.
                 Role = "Cashier",
                 Email = "cashier@procreate.ai",
                 IsActive = true

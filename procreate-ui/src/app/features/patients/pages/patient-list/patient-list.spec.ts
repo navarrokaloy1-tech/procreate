@@ -55,7 +55,7 @@ describe('PatientListComponent', () => {
   });
 
   it('refuses everybody else, button or no button', () => {
-    for (const role of [ROLES.doctor, ROLES.admin, ROLES.staff, ROLES.cashier]) {
+    for (const role of [ROLES.doctor, ROLES.admin, ROLES.staff]) {
       const { component } = list(role);
 
       expect(component.canEditPersonalInfo).toBe(false);

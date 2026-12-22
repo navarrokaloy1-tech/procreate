@@ -44,7 +44,18 @@ public class UsersController : ControllerBase
         var query = _db.Users.AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(role))
-            query = query.Where(u => u.Role == role);
+        {
+            // Asked for a role, answer with the accounts that hold it today.
+            // A retired key still sits in the column on older rows, and those
+            // accounts sign in as the role it was folded into, so the filter
+            // has to find them under that name or they vanish from the screen
+            // that is supposed to manage them.
+            var wanted = Roles.Normalise(role);
+            query = query.Where(u =>
+                u.Role == wanted
+                || (wanted == Roles.Admin && u.Role == Roles.RetiredSuperAdmin)
+                || (wanted == Roles.Secretary && u.Role == Roles.RetiredCashier));
+        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -264,7 +275,14 @@ public class UsersController : ControllerBase
         return new string(chars);
     }
 
-    /// <summary>Never includes the password hash.</summary>
+    /// <summary>
+    /// Never includes the password hash.
+    ///
+    /// The role goes out normalised rather than as stored: an account held
+    /// under a retired key works as the role it was folded into, and the
+    /// screen would otherwise show a role the picker no longer offers and
+    /// leave the dropdown on nothing.
+    /// </summary>
     private static object Project(User u) => new
     {
         u.Id,
@@ -279,8 +297,8 @@ public class UsersController : ControllerBase
         u.ContactNumber,
         u.Address,
         u.Email,
-        u.Role,
-        roleLabel = RoleLabels.TryGetValue(u.Role, out var label) ? label : u.Role,
+        Role = Roles.Normalise(u.Role),
+        roleLabel = Roles.Label(u.Role),
         u.CustomRoleId,
         u.IsActive,
         u.MustChangePassword,

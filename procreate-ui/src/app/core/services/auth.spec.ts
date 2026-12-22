@@ -84,9 +84,9 @@ describe('AuthService', () => {
   });
 
   it('sends everyone else to where they work', () => {
-    signIn({ role: 'Cashier' });
+    signIn({ role: 'Secretary' });
     create();
-    expect(auth.nextRoute).toBe('/app/cashier');
+    expect(auth.nextRoute).toBe('/app/dashboard');
   });
 
   // ----------------------------------------------------------
@@ -179,14 +179,14 @@ describe('AuthService', () => {
   });
 
   it('keeps the rest of the session intact when it clears the flag', () => {
-    signIn({ mustChangePassword: true, role: 'Cashier' });
+    signIn({ mustChangePassword: true, role: 'Secretary' });
     create();
 
     auth.changePassword('TempPass123', 'MyOwnPassword1', 'MyOwnPassword1').subscribe();
     http.expectOne(`${environment.apiBase}/auth/change-password`).flush({ message: 'ok' });
 
-    expect(auth.currentUser?.role).toBe('Cashier');
+    expect(auth.currentUser?.role).toBe('Secretary');
     expect(auth.currentUser?.fullName).toBe('Juan Dela Cruz');
-    expect(auth.nextRoute).toBe('/app/cashier');
+    expect(auth.nextRoute).toBe('/app/dashboard');
   });
 });

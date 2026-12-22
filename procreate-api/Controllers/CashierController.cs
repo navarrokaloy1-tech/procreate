@@ -22,7 +22,9 @@ namespace ProCreateApi.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/cashier")]
-[Authorize(Roles = Roles.Cashier + "," + Roles.Admin + "," + Roles.Secretary + "," + Roles.Staff)]
+// The cashier role was folded into the secretary, which was already named
+// here, so a merged account loses nothing by the merge.
+[Authorize(Roles = Roles.Admin + "," + Roles.Secretary + "," + Roles.Staff)]
 public class CashierController : ControllerBase
 {
     private readonly AppDbContext _db;

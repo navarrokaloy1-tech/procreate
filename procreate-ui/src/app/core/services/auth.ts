@@ -4,14 +4,34 @@ import { BehaviorSubject, Observable, tap } from 'rxjs';
 import { Router } from '@angular/router';
 import { environment } from '../../../environments/environment';
 
-/** The built-in staff roles, matching the API's Roles class exactly. */
+/**
+ * The built-in staff roles, matching the API's Roles class exactly.
+ *
+ * There is no cashier here any more: the role was folded into the secretary,
+ * and the API normalises the old key on the way out, so a session never
+ * arrives under it.
+ */
 export const ROLES = {
   admin: 'Admin',
   doctor: 'Doctor',
   secretary: 'Secretary',
   staff: 'Staff',
-  cashier: 'Cashier',
 } as const;
+
+/**
+ * Roles that no longer exist, and the one each was folded into. Mirrors the
+ * API's Roles.Normalise. The API already normalises what it hands out, so
+ * this is only for a session stored in a browser before the merge.
+ */
+const RETIRED_ROLES: Readonly<Record<string, string>> = {
+  SuperAdmin: ROLES.admin,
+  Cashier: ROLES.secretary,
+};
+
+/** The role a stored key means today. Anything current is itself. */
+export function normaliseRole(role: string): string {
+  return RETIRED_ROLES[role] ?? role;
+}
 
 export interface AuthUser {
   id: number;
@@ -42,9 +62,20 @@ export class AuthService {
 
   constructor(private http: HttpClient, private router: Router) {}
 
+  /**
+   * The session kept in this browser since the last sign-in.
+   *
+   * The role is read through {@link RETIRED_ROLES} on the way out. A session
+   * stored before a role was merged still names the old one, and its holder
+   * would otherwise sit in front of the wrong console until they happened to
+   * sign out — which nothing would prompt them to do, because nothing would
+   * look broken enough to try.
+   */
   private loadUser(): AuthUser | null {
     const u = localStorage.getItem('user');
-    return u ? JSON.parse(u) : null;
+    if (!u) return null;
+    const user: AuthUser = JSON.parse(u);
+    return { ...user, role: normaliseRole(user.role) };
   }
 
   get currentUser(): AuthUser | null { return this.userSubject.value; }
@@ -96,14 +127,16 @@ export class AuthService {
   }
 
   /**
-   * Where a session belongs once it is ready to work: cashiers open on the
-   * orders desk, patients on the portal, everyone else on the dashboard.
-   * Answered in one place so sign-in, single sign-on and the password change
-   * cannot each decide differently.
+   * Where a session belongs once it is ready to work: patients on the portal,
+   * staff on the dashboard. Answered in one place so sign-in, single sign-on
+   * and the password change cannot each decide differently.
+   *
+   * The cashier used to open straight onto the orders desk. That role is the
+   * secretary now, and the secretary has a whole console to start from, so
+   * the desk is a tab they reach for rather than the first thing they see.
    */
   get landingRoute(): string {
-    if (this.isPatient) return '/portal';
-    return this.role === ROLES.cashier ? '/app/cashier' : '/app/dashboard';
+    return this.isPatient ? '/portal' : '/app/dashboard';
   }
 
   /**

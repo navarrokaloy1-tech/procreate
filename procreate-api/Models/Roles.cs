@@ -30,7 +30,6 @@ public static class Roles
     /// strand every account held under the old one.
     /// </summary>
     public const string Staff = "Staff";
-    public const string Cashier = "Cashier";
 
     /// <summary>
     /// Retired. A separate super administrator sat above the clinic
@@ -40,6 +39,17 @@ public static class Roles
     /// administrator it was meant to be — see <see cref="Normalise"/>.
     /// </summary>
     public const string RetiredSuperAdmin = "SuperAdmin";
+
+    /// <summary>
+    /// Retired, and folded into <see cref="Secretary"/>. Registering a
+    /// patient's services and taking what they owe turned out to be the front
+    /// desk's work in practice, done by the same person at the same counter,
+    /// so the two roles are one and it is called Secretary. Kept as a constant
+    /// so an account stored under the old key still signs in — see
+    /// <see cref="Normalise"/> — and so the few places that have to recognise
+    /// the old value can name it instead of spelling it out.
+    /// </summary>
+    public const string RetiredCashier = "Cashier";
 
     /// <summary>
     /// Administrative access. One role now, but the name is what the
@@ -75,20 +85,20 @@ public static class Roles
             [Admin] = "Clinic Administrator",
             [Doctor] = "Doctor",
             [Secretary] = "Secretary",
-            [Staff] = "Med Tech",
-            [Cashier] = "Cashier"
+            [Staff] = "Med Tech"
         };
 
     /// <summary>
-    /// The role a stored key means today. Only the retired super
-    /// administrator moves, onto the clinic administrator it was folded into;
-    /// everything else is itself. Applied where a stored role becomes a
-    /// decision, so no account is stranded by the merge.
+    /// The role a stored key means today. The two retired keys move onto the
+    /// roles they were folded into — the super administrator onto the clinic
+    /// administrator, the cashier onto the secretary; everything else is
+    /// itself. Applied where a stored role becomes a decision, so no account
+    /// is stranded by a merge.
     /// </summary>
     public static string Normalise(string? role) =>
-        string.Equals(role, RetiredSuperAdmin, StringComparison.OrdinalIgnoreCase)
-            ? Admin
-            : role ?? string.Empty;
+        string.Equals(role, RetiredSuperAdmin, StringComparison.OrdinalIgnoreCase) ? Admin
+        : string.Equals(role, RetiredCashier, StringComparison.OrdinalIgnoreCase) ? Secretary
+        : role ?? string.Empty;
 
     public static bool IsKnown(string? role) => Labels.ContainsKey(Normalise(role));
 

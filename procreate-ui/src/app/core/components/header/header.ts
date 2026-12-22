@@ -80,9 +80,11 @@ export class HeaderComponent implements OnInit, OnDestroy {
       map(() => this.resolveCrumb())
     );
 
-    // The bell mirrors the Inventory section: cashiers and doctors don't see it.
+    // The bell mirrors the Inventory section: doctors and patients don't see
+    // it. The cashier was named here too, until the role was folded into the
+    // secretary — who keeps Inventory, and so keeps the bell.
     const role = this.authService.currentUser?.role ?? '';
-    this.canSeeAlerts = role !== 'Cashier' && role !== 'Doctor' && role !== 'Patient';
+    this.canSeeAlerts = role !== 'Doctor' && role !== 'Patient';
     if (this.canSeeAlerts) {
       this.loadAlerts();
       // A light refresh so a day-turnover or a depleted item shows up without a reload.

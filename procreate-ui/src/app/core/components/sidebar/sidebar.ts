@@ -80,7 +80,7 @@ export class SidebarComponent implements OnInit, OnDestroy {
     { key: 'dashboard', label: 'Dashboard', route: '/app/dashboard', icon: 'layout-grid', section: 'Clinic Operations' },
     { key: 'appointments', label: 'Appointments', route: '/app/appointments', icon: 'calendar', section: 'Clinic Operations', children: SidebarComponent.APPOINTMENT_CHILDREN },
     { key: 'reception-queue', label: 'Reception Queue', route: '/app/reception-queue', icon: 'monitor', section: 'Clinic Operations' },
-    // The same two destinations the built-in Cashier gets. Granted separately,
+    // The same two destinations the built-in Secretary gets. Granted separately,
     // so a role can register a patient's services without also taking payment.
     { key: 'cashier', label: 'Cashier Desk', route: '/app/cashier', icon: 'cashier', section: 'Clinic Operations' },
     { key: 'service-payments', label: 'Service Payments', route: '/app/cashier/payments', icon: 'credit-card', section: 'Clinic Operations' },
@@ -108,26 +108,6 @@ export class SidebarComponent implements OnInit, OnDestroy {
     if (features && features.length > 0) return SidebarComponent.buildFromFeatures(features);
 
     const role = user?.role ?? '';
-    if (role === 'Cashier') {
-      return [
-        {
-          label: 'Clinic Operations',
-          items: [
-            { label: 'Cashier Desk', route: '/app/cashier', icon: 'cashier' },
-            // Where what a patient owes is settled service by service. The
-            // desk registers them and orders their tests; this is where the
-            // money against each of those is taken.
-            { label: 'Service Payments', route: '/app/cashier/payments', icon: 'credit-card' }
-          ]
-        }
-        // Hidden until the Billing & Orders scope is confirmed. Routes and
-        // features are untouched — uncomment to bring the section back.
-        // ,{
-        //   label: 'Billing & Orders',
-        //   items: [{ label: 'Orders', route: '/app/orders', icon: 'orders' }]
-        // }
-      ];
-    }
 
     if (role === 'Doctor') {
       return [
@@ -159,17 +139,18 @@ export class SidebarComponent implements OnInit, OnDestroy {
       ];
     }
 
-    // Admin / staff — full console
-    return [
+    // Admin / secretary / med tech — full console
+    const sections: NavSection[] = [
       {
         label: 'Clinic Operations',
         items: [
           { label: 'Dashboard', route: '/app/dashboard', icon: 'layout-grid' },
           { label: 'Appointments', route: '/app/appointments', icon: 'calendar', children: SidebarComponent.APPOINTMENT_CHILDREN },
           { label: 'Reception Queue', route: '/app/reception-queue', icon: 'monitor' }
-          // Hidden for admin/staff: overlaps with Consultations. The route and
-          // the feature are untouched, and the Cashier role still gets it.
-          // { label: 'Cashier Desk', route: '/app/cashier', icon: 'cashier' }
+          // The cashier's two destinations are added below, for the secretary
+          // alone. Hidden from admin and med tech: the desk overlaps with
+          // Consultations, and neither of them works that counter. The routes
+          // and the custom-role features are untouched either way.
         ]
       },
       {
@@ -221,6 +202,21 @@ export class SidebarComponent implements OnInit, OnDestroy {
         items: [{ label: 'Reports & Analytics', route: '/app/reports', icon: 'chart' }]
       }
     ];
+
+    // The cashier role was folded into the secretary, so the front desk now
+    // holds both halves of the counter: the desk where a patient is
+    // registered and their services ordered, and the page where what they
+    // owe is settled service by service. Added here rather than written into
+    // a nav of its own, because a secretary keeps the whole console too —
+    // this is the same job with more of it, not a different one.
+    if (role === 'Secretary') {
+      sections[0].items.push(
+        { label: 'Cashier Desk', route: '/app/cashier', icon: 'cashier' },
+        { label: 'Service Payments', route: '/app/cashier/payments', icon: 'credit-card' }
+      );
+    }
+
+    return sections;
   }
 
   /** Builds the nav from a custom role's granted feature keys, grouped in order. */
