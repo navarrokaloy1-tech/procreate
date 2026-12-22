@@ -35,6 +35,23 @@ export class SidebarComponent implements OnInit, OnDestroy {
   /** Parent routes whose sub-links are currently revealed. */
   private expanded = new Set<string>();
 
+  /**
+   * For each destination in the nav, the destinations that sit deeper under
+   * the same path.
+   *
+   * A row is highlighted when the current URL falls under its route, which is
+   * what keeps Patients lit while a patient's chart is open. But one row's
+   * route can be the start of another's: Service Payments lives at
+   * /app/cashier/payments, inside the Cashier Desk's own /app/cashier, so
+   * opening the payments page lit both rows at once and the sidebar claimed
+   * the clinic was in two places. A row with a deeper row of its own showing
+   * stands down for it.
+   *
+   * Parents are deliberately left out, so Appointments still lights up while
+   * one of its calendars is open — there the two belong together.
+   */
+  private deeperRoutes = new Map<string, string[]>();
+
   private navigationSub?: Subscription;
 
   /** The two calendars Appointments opens into — shared by every role's nav. */
@@ -53,6 +70,7 @@ export class SidebarComponent implements OnInit, OnDestroy {
     const user = this.auth.currentUser;
     this.userName = user?.fullName ?? '';
     this.sections = SidebarComponent.navFor(user);
+    this.indexDeeperRoutes();
     this.syncExpanded();
 
     // isActive() is read from the template, so the highlight only moves when
@@ -235,12 +253,43 @@ export class SidebarComponent implements OnInit, OnDestroy {
   }
 
   isActive(route: string): boolean {
+    if (!this.covers(route)) return false;
+
+    // Stand down for a row of this nav's own that sits deeper under the same
+    // path and is showing — see deeperRoutes.
+    const deeper = this.deeperRoutes.get(route);
+    return !deeper?.some((candidate) => this.covers(candidate));
+  }
+
+  /** Whether the current URL falls under this route, query string aside. */
+  private covers(route: string): boolean {
     return this.router.isActive(route, {
       paths: 'subset',
       queryParams: 'ignored',
       fragment: 'ignored',
       matrixParams: 'ignored'
     });
+  }
+
+  /**
+   * Works out, once the nav is built, which destinations sit inside which.
+   *
+   * Only destinations are compared — a parent row is skipped, because it is
+   * meant to stay lit while one of its own children is open. Doing it here
+   * rather than against a hand-written list means a route added to the nav
+   * later is accounted for without anyone having to remember this.
+   */
+  private indexDeeperRoutes(): void {
+    const destinations = this.sections
+      .flatMap((section) => section.items)
+      .flatMap((item) => (item.children ? item.children : [item]))
+      .map((item) => item.route);
+
+    this.deeperRoutes.clear();
+    for (const route of destinations) {
+      const inside = destinations.filter((other) => other.startsWith(route + '/'));
+      if (inside.length > 0) this.deeperRoutes.set(route, inside);
+    }
   }
 
   /**
