@@ -790,7 +790,12 @@ export class AppointmentCalendarComponent implements OnInit {
    *
    * A procedure is not run to the clock — it lands on its procedure's card on
    * the Batches board whether or not a block happens to cover the time — so
-   * saying "no block covers this time" there would only be confusing.
+   * naming a block there would only be confusing.
+   *
+   * A consultation always lands in a block. When no block with room covers
+   * the time, the API places it in the block the time falls in anyway, which
+   * is why the fallback promises a block without naming one: the picker here
+   * only knows about the blocks that still have minutes left.
    */
   get timeBlockHint(): string {
     if (!this.form.time) return '';
@@ -800,7 +805,7 @@ export class AppointmentCalendarComponent implements OnInit {
     const block = this.blockForTime(this.form.time);
     return block
       ? `Goes into the ${block.label} block on the Batches board.`
-      : 'No block covers this time — it books at this exact time.';
+      : 'Every block covering this time is full — it goes in anyway, at the back of the queue.';
   }
 
   closeModal(): void {

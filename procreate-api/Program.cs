@@ -573,9 +573,14 @@ using (var scope = app.Services.CreateScope())
     // already under way when the calendar and the diagnostic console were
     // joined up never had an order raised for them, since that only happens
     // as a status changes. One idempotent pass catches them up.
-    await scope.ServiceProvider
-        .GetRequiredService<ProcedureOrdering>()
-        .BackfillAsync();
+    //
+    // Then the same again the other way. A procedure ordered at the Cashier
+    // Desk raised no booking, so it reached the diagnostic console and nothing
+    // else: the Procedures calendar and the batch board never heard of the
+    // patient. This gives those studies the booking they should have had.
+    var procedures = scope.ServiceProvider.GetRequiredService<ProcedureOrdering>();
+    await procedures.BackfillAsync();
+    await procedures.BackfillBookingsAsync();
 }
 
 if (app.Environment.IsDevelopment())

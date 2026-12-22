@@ -367,6 +367,15 @@
   background: var(--light);
   overflow: hidden;
 
+  // Keeps its full height inside .batch__queues. As a flex item it would
+  // otherwise shrink to whatever room the capped parent had left, and the
+  // `overflow: hidden` above — there for the rounded corners — would quietly
+  // cut the rest of the queue off. The parent never overflowed, so no
+  // scrollbar appeared either, and the patients below simply could not be
+  // reached. Holding the natural height is what gives the parent something
+  // to scroll.
+  flex: 0 0 auto;
+
   // A doctor with nobody in this block is still shown, because a patient
   // being moved in from another block has to have somewhere to land. It
   // sits back so it does not read as a queue of its own.
@@ -620,69 +629,6 @@
     height: 16px;
     accent-color: var(--primary);
     cursor: pointer;
-  }
-}
-
-// Exact-time bookings that belong to no block, listed under the board.
-.unscheduled {
-  margin-top: 16px;
-  padding: 14px 16px;
-  border: 1px dashed var(--border-color);
-  border-radius: var(--border-radius);
-  background: var(--light);
-
-  &__head {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    margin-bottom: 10px;
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    letter-spacing: 0.3px;
-    text-transform: uppercase;
-    color: var(--text-muted);
-  }
-
-  &__row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 12px;
-    border: 1px solid var(--border-color);
-    border-radius: var(--border-radius-sm);
-    background: var(--white);
-
-    & + & { margin-top: 6px; }
-  }
-
-  &__time {
-    flex: 0 0 72px;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  &__body {
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  &__name {
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  &__code {
-    margin-left: 6px;
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    color: var(--text-muted);
-  }
-
-  &__meta {
-    font-size: var(--font-size-sm);
-    color: var(--text-secondary);
   }
 }
 

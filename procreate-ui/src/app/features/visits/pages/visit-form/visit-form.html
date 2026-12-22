@@ -280,7 +280,7 @@
             <app-icon name="save" [size]="16"></app-icon>
             {{ isSaving
                 ? 'Registering...'
-                : 'Register ' + entries.length + ' consultation' + (entries.length === 1 ? '' : 's') }}
+                : 'Register ' + entries.length + ' order' + (entries.length === 1 ? '' : 's') }}
           </button>
           <button type="button" class="btn btn-secondary" (click)="cancel()" [disabled]="isSaving">
             Cancel

@@ -44,10 +44,11 @@ public class AppointmentsController : ControllerBase
         string WaitingNote);
 
     /// <summary>
-    /// <paramref name="BatchId"/> books into a session block, which sets the
-    /// time from the block and puts the patient at the back of its queue. Left
-    /// null, the appointment keeps its exact <paramref name="ScheduledAt"/> and
-    /// stays off the batch board — walk-ins and legacy bookings work that way.
+    /// <paramref name="BatchId"/> books into a named session block, which sets
+    /// the time from the block and puts the patient at the back of its queue —
+    /// how the patient portal books. Left null, as the front desk's calendar
+    /// sends it, <paramref name="ScheduledAt"/> stands and the block it falls
+    /// in is worked out from it, so a consultation is always on the board.
     /// </summary>
     public record AppointmentWriteRequest(
         int PatientId, int DoctorId, string Service, DateTime ScheduledAt,
@@ -140,7 +141,8 @@ public class AppointmentsController : ControllerBase
             ? "General Consultation"
             : request.Service.Trim();
 
-        var (batch, batchError) = await ResolveBatchAsync(request.BatchId, request.PatientId, service, null);
+        var (batch, batchError) = await ResolveBatchAsync(
+            request.BatchId, request.PatientId, service, request.ScheduledAt, null);
         if (batchError is not null) return batchError;
 
         var scheduledAt = ScheduledAtFor(request, batch);
@@ -189,7 +191,8 @@ public class AppointmentsController : ControllerBase
             ? appointment.Service
             : request.Service.Trim();
 
-        var (batch, batchError) = await ResolveBatchAsync(request.BatchId, request.PatientId, service, id);
+        var (batch, batchError) = await ResolveBatchAsync(
+            request.BatchId, request.PatientId, service, request.ScheduledAt, id);
         if (batchError is not null) return batchError;
 
         var scheduledAt = ScheduledAtFor(request, batch);
@@ -274,14 +277,28 @@ public class AppointmentsController : ControllerBase
     }
 
     /// <summary>
-    /// Resolves the requested session block and checks there is room in it.
-    /// Returns (null, null) when no block was asked for, which is a valid
-    /// booking — it simply keeps its exact time and stays off the board.
+    /// Resolves the session block this booking belongs in.
+    ///
+    /// Asked for one by id, the block has to have room — that refusal is the
+    /// point of choosing a block by hand. Asked for nothing, the time decides:
+    /// a consultation goes into the block its time falls in, because the batch
+    /// board is made of blocks and one left outside them is invisible there.
+    /// The booking keeps its own time either way; only a block chosen by id
+    /// overrides it, which is what the patient portal books under.
+    ///
+    /// Procedures are left alone. They are not run to the clock — the board
+    /// gathers them onto a card per procedure instead of into blocks — so
+    /// placing them by time would mean nothing.
     /// </summary>
     private async Task<(AppointmentBatch? Batch, IActionResult? Error)> ResolveBatchAsync(
-        int? batchId, int patientId, string service, int? excludeAppointmentId)
+        int? batchId, int patientId, string service, DateTime at, int? excludeAppointmentId)
     {
-        if (batchId is null) return (null, null);
+        if (batchId is null)
+        {
+            return AppointmentBatchesController.ProcedureServices.Contains(service)
+                ? (null, null)
+                : (await _booking.BlockForAsync(at), null);
+        }
 
         var batch = await _booking.FindAsync(batchId.Value);
 
@@ -303,9 +320,14 @@ public class AppointmentsController : ControllerBase
         return (batch, null);
     }
 
-    /// <summary>A block fixes the time; without one the caller's stands.</summary>
+    /// <summary>
+    /// A block asked for by id fixes the time to its start — that is what
+    /// booking into a session means. A block the time itself picked leaves the
+    /// time alone: it is the hour the desk agreed with the patient, and the
+    /// block only decides where they stand in the day's queue.
+    /// </summary>
     private static DateTime ScheduledAtFor(AppointmentWriteRequest request, AppointmentBatch? batch) =>
-        batch is null ? request.ScheduledAt : BatchBooking.StartsAt(batch);
+        request.BatchId is null || batch is null ? request.ScheduledAt : BatchBooking.StartsAt(batch);
 
     /// <summary>Next free place at the back of a block's queue.</summary>
     private static int NextPosition(AppointmentBatch batch) => BatchBooking.NextPosition(batch);

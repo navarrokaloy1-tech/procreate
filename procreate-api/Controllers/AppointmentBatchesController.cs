@@ -18,8 +18,13 @@ namespace ProCreateApi.Controllers;
 public class AppointmentBatchesController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly BatchBooking _booking;
 
-    public AppointmentBatchesController(AppDbContext db) { _db = db; }
+    public AppointmentBatchesController(AppDbContext db, BatchBooking booking)
+    {
+        _db = db;
+        _booking = booking;
+    }
 
     /// <summary>Statuses that no longer occupy a seat in the block.</summary>
     internal static readonly string[] ReleasedStatuses = { "Cancelled", "NoShow" };
@@ -108,6 +113,7 @@ public class AppointmentBatchesController : ControllerBase
     {
         var day = (date ?? DateTime.Today).Date;
         await EnsureBatchesForAsync(day);
+        await PlaceLooseConsultationsAsync(day);
 
         var batches = await LoadDayAsync(day);
         return Ok(new
@@ -720,6 +726,51 @@ public class AppointmentBatchesController : ControllerBase
             foreach (var entry in _db.ChangeTracker.Entries<AppointmentBatch>().ToList())
                 entry.State = EntityState.Detached;
         }
+    }
+
+    /// <summary>
+    /// Puts any of the day's consultations that sit in no block into the one
+    /// their time falls in.
+    ///
+    /// New bookings are placed as they are made. This is for the ones already
+    /// on file from when a full or closed block turned a booking away, which
+    /// left it in no block at all and so nowhere on this board. Run as the day
+    /// is read, so the board heals itself the first time anybody opens it.
+    ///
+    /// Procedures are left where they are: their board gathers them onto a
+    /// card per procedure, block or no block, so they are never stranded.
+    /// </summary>
+    private async Task PlaceLooseConsultationsAsync(DateTime day)
+    {
+        var next = day.AddDays(1);
+
+        var loose = await _db.Appointments
+            .Where(a => a.BatchId == null && !a.IsArchived
+                        && a.ScheduledAt >= day && a.ScheduledAt < next)
+            .ToListAsync();
+
+        if (loose.Count == 0) return;
+
+        var placed = false;
+
+        foreach (var appointment in loose)
+        {
+            if (ProcedureServices.Contains(appointment.Service)) continue;
+
+            var batch = await _booking.BlockForAsync(appointment.ScheduledAt);
+            if (batch is null) continue;
+
+            appointment.BatchId = batch.Id;
+            // Back of the queue, as a booking made into that block would be.
+            // Added to the block in hand as well, so a second one placed into
+            // the same block this pass lands behind it rather than on top.
+            // Setting the key may have had EF do it already.
+            appointment.QueuePosition = BatchBooking.NextPosition(batch);
+            if (!batch.Appointments.Contains(appointment)) batch.Appointments.Add(appointment);
+            placed = true;
+        }
+
+        if (placed) await _db.SaveChangesAsync();
     }
 
     private async Task<List<BatchDto>> LoadDayAsync(DateTime day)

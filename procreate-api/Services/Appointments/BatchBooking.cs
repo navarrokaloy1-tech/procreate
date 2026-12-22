@@ -155,6 +155,54 @@ public class BatchBooking
     public static DateTime StartsAt(AppointmentBatch batch) =>
         batch.BatchDate.Add(ParseTime(batch.StartTime));
 
+    /// <summary>How far a time of day falls outside a block's window; zero inside it.</summary>
+    private static TimeSpan DistanceFrom(AppointmentBatch batch, TimeSpan time)
+    {
+        var start = ParseTime(batch.StartTime);
+        var end = ParseTime(batch.EndTime);
+
+        if (time < start) return start - time;
+        if (time >= end) return time - end;
+        return TimeSpan.Zero;
+    }
+
+    /// <summary>
+    /// The block a booking made for <paramref name="at"/> belongs in: the one
+    /// whose window covers that time, otherwise the nearest one by the clock.
+    ///
+    /// For when nobody picked a block. The desk books by time, and the batch
+    /// board is built entirely out of blocks — a booking left outside them has
+    /// nowhere to be shown — so the time it was made for decides where it sits.
+    ///
+    /// Room is deliberately not consulted. A block with its minutes spent is
+    /// still when that patient is coming, and the board already says as much by
+    /// reading "Full"; keeping them off it instead is what stranded them.
+    /// Blocks closed for booking are passed over unless the day has no others.
+    ///
+    /// Null only when the day has no blocks at all — then there is no board
+    /// either, and the screen asks for the day to be split into blocks first.
+    /// </summary>
+    public async Task<AppointmentBatch?> BlockForAsync(DateTime at)
+    {
+        var day = at.Date;
+        await EnsureBatchesForAsync(day);
+
+        var blocks = await _db.AppointmentBatches
+            .Include(b => b.Appointments)
+            .Where(b => b.BatchDate == day)
+            .OrderBy(b => b.StartTime)
+            .ToListAsync();
+
+        if (blocks.Count == 0) return null;
+
+        var open = blocks.Where(b => !b.IsClosed).ToList();
+        var pool = open.Count > 0 ? open : blocks;
+        var time = at.TimeOfDay;
+
+        return pool.FirstOrDefault(b => DistanceFrom(b, time) == TimeSpan.Zero)
+            ?? pool.OrderBy(b => DistanceFrom(b, time)).First();
+    }
+
     /// <summary>Next free place at the back of a block's queue.</summary>
     public static int NextPosition(AppointmentBatch batch) =>
         batch.Appointments.Count == 0 ? 1 : batch.Appointments.Max(a => a.QueuePosition) + 1;

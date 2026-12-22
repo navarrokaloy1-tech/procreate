@@ -144,10 +144,11 @@ export class AppointmentBatchesComponent implements OnInit, OnDestroy {
   batches: Batch[] = [];
   /** The day's patients grouped one card per procedure — the Procedures board. */
   procedureGroups: ProcedureGroup[] = [];
-  /** Exact-time bookings for the day that sit in no block — shown on their own. */
-  unscheduled: UnscheduledAppt[] = [];
-
-  /** Every exact-time booking for the day, before either board claims its own. */
+  /**
+   * Bookings for the day that sit in no block. Consultations are placed into
+   * one as they are booked, so in practice these are procedures: not run to
+   * the clock, and gathered onto their procedure's card instead.
+   */
   private allUnscheduled: UnscheduledAppt[] = [];
   selectedDate = new Date();
 
@@ -299,17 +300,14 @@ export class AppointmentBatchesComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Hands each exact-time booking to the board its service belongs to.
+   * Folds the day's blockless bookings into the Procedures cards.
    *
-   * On Consultations they stay a list of their own — a consultation really is
-   * booked for a time of day. A procedure is not: it is run whenever the day's
-   * list reaches it, so on Procedures these are folded into the card for their
-   * procedure instead of being stranded in a separate "exact-time" strip.
+   * Nothing is shown on its own any more. A consultation is put into the block
+   * its time falls in the moment it is booked, so the Consultations board is
+   * the blocks and nothing else; a procedure is run whenever the day's list
+   * reaches it, so it belongs on its procedure's card rather than in a block.
    */
   private applyUnscheduled(): void {
-    this.unscheduled = this.isProcedureMode
-      ? []
-      : this.allUnscheduled.filter(a => this.inMode(a.service));
     this.procedureGroups = this.buildProcedureGroups();
     this.recount();
   }

@@ -80,6 +80,10 @@ export class SidebarComponent implements OnInit, OnDestroy {
     { key: 'dashboard', label: 'Dashboard', route: '/app/dashboard', icon: 'layout-grid', section: 'Clinic Operations' },
     { key: 'appointments', label: 'Appointments', route: '/app/appointments', icon: 'calendar', section: 'Clinic Operations', children: SidebarComponent.APPOINTMENT_CHILDREN },
     { key: 'reception-queue', label: 'Reception Queue', route: '/app/reception-queue', icon: 'monitor', section: 'Clinic Operations' },
+    // The same two destinations the built-in Cashier gets. Granted separately,
+    // so a role can register a patient's services without also taking payment.
+    { key: 'cashier', label: 'Cashier Desk', route: '/app/cashier', icon: 'cashier', section: 'Clinic Operations' },
+    { key: 'service-payments', label: 'Service Payments', route: '/app/cashier/payments', icon: 'credit-card', section: 'Clinic Operations' },
     { key: 'patients', label: 'Patients', route: '/app/patients', icon: 'patients', section: 'Patient Care' },
     { key: 'laboratory', label: 'Diagnostic', route: '/app/lab-results', icon: 'flask', section: 'Patient Care' },
     { key: 'doctors', label: 'Doctors', route: '/app/doctors', icon: 'stethoscope', section: 'Clinic Setup' },

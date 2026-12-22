@@ -1,4 +1,5 @@
 using ProCreateApi.Data;
+using ProCreateApi.Services.Appointments;
 using ProCreateApi.Services.Billing;
 using ProCreateApi.Models;
 using ProCreateApi.Services.Inventory;
@@ -15,11 +16,31 @@ public class VisitsController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ILisService _lis;
     private readonly InventoryLedger _ledger;
-    public VisitsController(AppDbContext db, ILisService lis, InventoryLedger ledger)
+    private readonly ProcedureOrdering _procedures;
+
+    public VisitsController(
+        AppDbContext db, ILisService lis, InventoryLedger ledger, ProcedureOrdering procedures)
     {
         _db = db;
         _lis = lis;
         _ledger = ledger;
+        _procedures = procedures;
+    }
+
+    /// <summary>
+    /// Puts any procedure among these orders onto the Procedures calendar and
+    /// the batch board.
+    ///
+    /// Ordering an ultrasound at the desk is the clinic saying this patient is
+    /// having one today, which is exactly what a booking says. Without this the
+    /// study reached the diagnostic console alone and the patient was on no
+    /// list, so nobody arranging the day knew to expect them. Stages the
+    /// bookings; the caller saves.
+    /// </summary>
+    private async Task BookProceduresAsync(IEnumerable<LabOrder> orders)
+    {
+        foreach (var order in orders)
+            await _procedures.EnsureBookingAsync(order);
     }
 
     /// <summary>
@@ -153,6 +174,7 @@ public class VisitsController : ControllerBase
         VisitCharges.RecomputeOrders(visit, created);
 
         await DeductSuppliesForTestsAsync(req.TestIds, visit.VisitCode);
+        await BookProceduresAsync(created);
         await _db.SaveChangesAsync();
 
         // Send each lab order to the LIS asynchronously (fire-and-forget with error isolation)
@@ -237,6 +259,7 @@ public class VisitsController : ControllerBase
         VisitCharges.RecomputeOrders(visit, before.Concat(added).ToList());
 
         await DeductSuppliesForTestsAsync(added.Select(o => o.LabTestId), visit.VisitCode);
+        await BookProceduresAsync(added);
         await _db.SaveChangesAsync();
 
         var newOrders = await _db.LabOrders
@@ -393,6 +416,7 @@ public class VisitsController : ControllerBase
             VisitCharges.RecomputeOrders(visit, visitOrders);
             await DeductSuppliesForTestsAsync(
                 (entry.TestIds ?? new List<int>()).Distinct(), visit.VisitCode);
+            await BookProceduresAsync(visitOrders);
         }
 
         await _db.SaveChangesAsync();

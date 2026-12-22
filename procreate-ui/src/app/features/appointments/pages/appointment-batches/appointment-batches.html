@@ -409,25 +409,9 @@
     </section>
   </div>
 
-  <!-- Consultations booked at an exact time, which sit in no block. Procedures
-       are not run to the clock, so there they go onto their procedure's card. -->
-  <div class="unscheduled" *ngIf="!isLoading && !isProcedureMode && unscheduled.length > 0">
-    <div class="unscheduled__head">
-      <app-icon name="clock" [size]="15"></app-icon>
-      Exact-time bookings (not in a block)
-    </div>
-    <article class="unscheduled__row" *ngFor="let appt of unscheduled">
-      <span class="unscheduled__time">{{ appt.scheduledAt | date: 'shortTime' }}</span>
-      <span class="unscheduled__body">
-        <span class="unscheduled__name">
-          {{ appt.patientName }}
-          <span class="unscheduled__code">{{ appt.patientCode }}</span>
-        </span>
-        <span class="unscheduled__meta">{{ appt.service }} &middot; {{ appt.doctorName }}</span>
-      </span>
-      <span [class]="statusClass(appt.status)">{{ statusLabel(appt.status) }}</span>
-    </article>
-  </div>
+  <!-- No strip of exact-time bookings here any more: a consultation goes into
+       the block its time falls in when it is booked, so the blocks above hold
+       the whole day. Procedures go onto their procedure's card instead. -->
 </div>
 
 <!-- How many blocks the day runs -->

@@ -554,6 +554,12 @@ public static class CustomRoleFeatures
             ["dashboard"] = "Dashboard",
             ["appointments"] = "Appointments",
             ["reception-queue"] = "Reception Queue",
+            // The desk where a patient is registered and their services are
+            // ordered, and the counter where what they owe is settled. Two
+            // keys, because registering someone and taking their money are
+            // separate jobs a clinic may want in separate hands.
+            ["cashier"] = "Cashier Desk",
+            ["service-payments"] = "Service Payments",
             ["patients"] = "Patients",
             ["laboratory"] = "Laboratory",
             ["doctors"] = "Doctors",
