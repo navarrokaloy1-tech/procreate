@@ -78,7 +78,13 @@
             <th>Patient</th>
             <th>Contact</th>
             <th>Age / Gender</th>
-            <th class="text-center">Blood Type</th>
+            <!--
+              Blood type is hidden for now. It is recorded for hardly anyone,
+              so the column mostly carried dashes, and the one patient who had
+              "Unknown" filled in overflowed its badge. The field is still on
+              the record and shows on the patient's own chart; this is only
+              the list. Put the header and its cell back together.
+            -->
             <th class="text-center">Actions</th>
           </tr>
         </thead>
@@ -119,12 +125,7 @@
               </span>
             </td>
 
-            <td class="text-center">
-              <span class="blood-badge" *ngIf="patient.bloodType; else noBlood">
-                {{ patient.bloodType }}
-              </span>
-              <ng-template #noBlood><span class="cell-empty">&mdash;</span></ng-template>
-            </td>
+            <!-- Blood type cell, hidden with its header above. -->
 
             <td class="text-center">
               <div class="table-actions">
