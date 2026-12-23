@@ -266,10 +266,57 @@ public class TestParameter
     public int Id { get; set; }
     public int LabTestId { get; set; }
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The heading this reading is filed under on the result sheet —
+    /// "Macroscopic Examination", "Chemical Examination", and so on.
+    ///
+    /// A urinalysis is a dozen readings taken three different ways, and run
+    /// together they are a wall of words nobody can find anything in. The
+    /// clinic groups them on paper, so the sheet has to know the grouping; it
+    /// is set here, beside the parameter, because this is where whoever knows
+    /// the test is already writing its units and ranges.
+    ///
+    /// Blank means ungrouped, which is right for a test whose readings are one
+    /// list — a blood count does not need a heading inside itself.
+    /// </summary>
+    public string DisplayCategory { get; set; } = string.Empty;
+
     public string Unit { get; set; } = string.Empty;
     public string ReferenceRange { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The readings offered for this parameter, one per line.
+    ///
+    /// Colour is YELLOW or LIGHT YELLOW or AMBER; protein is NEGATIVE or TRACE
+    /// or a plus count. Typing those by hand all day is slow and spells them a
+    /// dozen ways, which makes a column of results impossible to read back. The
+    /// options are a list rather than a closed set: entry offers them and still
+    /// takes anything typed over them, because a reading nobody anticipated is
+    /// a reason to write it down, not a reason to lose it.
+    ///
+    /// Stored as text rather than rows of its own: it is a short list that is
+    /// only ever read and written whole, with the parameter it belongs to.
+    /// </summary>
+    public string ResultOptions { get; set; } = string.Empty;
+
     public string? NormalMin { get; set; }
     public string? NormalMax { get; set; }
+
+    /// <summary>The options as a list, blanks and duplicates dropped.</summary>
+    public IReadOnlyList<string> OptionList() => SplitOptions(ResultOptions);
+
+    /// <summary>
+    /// Splits a stored option list. Newline is the separator; a comma is
+    /// honoured too, so a list typed on one line still comes apart.
+    /// </summary>
+    public static IReadOnlyList<string> SplitOptions(string? stored) =>
+        (stored ?? string.Empty)
+            .Split(new[] { '\n', '\r', ',' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(o => o.Trim())
+            .Where(o => o.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 }
 
 /// <summary>

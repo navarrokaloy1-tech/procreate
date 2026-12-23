@@ -241,14 +241,14 @@ public class LabController : ControllerBase
             {
                 var term = SearchTerms.Pattern(token);
                 query = query.Where(o =>
-                    EF.Functions.Like(o.SpecimenBarcode, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(o.LabTest.Name, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(o.LabTest.Code, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(o.Visit.VisitCode, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(o.Visit.Patient.PatientCode, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(o.Visit.Patient.FirstName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(o.Visit.Patient.MiddleName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(o.Visit.Patient.LastName, term, SearchTerms.Escape));
+                    EF.Functions.Like(o.SpecimenBarcode.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(o.LabTest.Name.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(o.LabTest.Code.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(o.Visit.VisitCode.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(o.Visit.Patient.PatientCode.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(o.Visit.Patient.FirstName.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(o.Visit.Patient.MiddleName.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(o.Visit.Patient.LastName.ToLower(), term, SearchTerms.Escape));
             }
         }
 
@@ -424,6 +424,12 @@ public class LabController : ControllerBase
                 {
                     id = p.Id,
                     parameterName = p.Name,
+                    // The heading this reading is filed under, and the
+                    // readings offered for it. Both are set on the service, so
+                    // entry groups the sheet and offers the words the clinic
+                    // uses rather than asking for them to be typed afresh.
+                    displayCategory = p.DisplayCategory,
+                    options = p.OptionList(),
                     unit = p.Unit,
                     referenceRangeMin = ParseNullable(p.NormalMin),
                     referenceRangeMax = ParseNullable(p.NormalMax),

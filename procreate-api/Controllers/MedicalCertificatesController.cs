@@ -49,13 +49,13 @@ public class MedicalCertificatesController : ControllerBase
             {
                 var term = SearchTerms.Pattern(token);
                 query = query.Where(c =>
-                    EF.Functions.Like(c.CertificateNumber, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(c.WalkInName, term, SearchTerms.Escape) ||
+                    EF.Functions.Like(c.CertificateNumber.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(c.WalkInName.ToLower(), term, SearchTerms.Escape) ||
                     (c.Patient != null &&
-                        (EF.Functions.Like(c.Patient.FirstName, term, SearchTerms.Escape) ||
-                         EF.Functions.Like(c.Patient.MiddleName, term, SearchTerms.Escape) ||
-                         EF.Functions.Like(c.Patient.LastName, term, SearchTerms.Escape) ||
-                         EF.Functions.Like(c.Patient.PatientCode, term, SearchTerms.Escape))));
+                        (EF.Functions.Like(c.Patient.FirstName.ToLower(), term, SearchTerms.Escape) ||
+                         EF.Functions.Like(c.Patient.MiddleName.ToLower(), term, SearchTerms.Escape) ||
+                         EF.Functions.Like(c.Patient.LastName.ToLower(), term, SearchTerms.Escape) ||
+                         EF.Functions.Like(c.Patient.PatientCode.ToLower(), term, SearchTerms.Escape))));
             }
         }
 

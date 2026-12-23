@@ -8,12 +8,28 @@ import { ToastService } from '../../../../core/services/toast';
 export interface ResultParameter {
   id: number;
   parameterName: string;
+  /**
+   * The heading this reading is filed under within its test, set on the
+   * service. Blank leaves it in the run it is in.
+   */
+  displayCategory: string;
+  /**
+   * The readings offered for it. Suggestions, not a closed set — the field
+   * still takes anything typed over them.
+   */
+  options: string[];
   unit: string;
   referenceRangeMin: number | null;
   referenceRangeMax: number | null;
   referenceRangeText: string;
   value: string;
   flag: string;
+}
+
+/** A run of readings printed under one heading. */
+export interface ParameterGroup {
+  category: string;
+  parameters: ResultParameter[];
 }
 
 export interface OrderPatient {
@@ -754,11 +770,56 @@ export class ResultEntry implements OnInit, OnDestroy {
     if (param.referenceRangeText && param.referenceRangeText.trim()) {
       return param.referenceRangeText;
     }
-    if (param.referenceRangeMin !== null && param.referenceRangeMax !== null) {
+    // Loose null checks on purpose, so a missing bound reads the same as an
+    // explicit null. A strict one let an absent field through and the column
+    // printed "undefined – undefined" at a parameter that simply has no range.
+    if (param.referenceRangeMin != null && param.referenceRangeMax != null) {
       return param.referenceRangeMin + ' – ' + param.referenceRangeMax;
     }
-    if (param.referenceRangeMin !== null) return '≥ ' + param.referenceRangeMin;
-    if (param.referenceRangeMax !== null) return '≤ ' + param.referenceRangeMax;
+    if (param.referenceRangeMin != null) return '≥ ' + param.referenceRangeMin;
+    if (param.referenceRangeMax != null) return '≤ ' + param.referenceRangeMax;
     return '—';
+  }
+
+  // ----------------------------------------------------------
+  // Grouping and suggested readings
+  // ----------------------------------------------------------
+
+  /**
+   * The parameters in runs, under the headings the service gave them.
+   *
+   * Built by walking the list and starting a group where the heading changes,
+   * rather than by collecting every parameter of a heading together. The
+   * order the clinic put its parameters in is the order it reads them in —
+   * macroscopic, then chemical, then microscopic — and regrouping would
+   * silently reorder a sheet somebody laid out deliberately. It also means a
+   * heading reused further down the list honestly appears twice, which is a
+   * thing to notice and correct rather than to hide.
+   *
+   * A test with no headings comes back as one unnamed group, which the table
+   * draws exactly as it always did.
+   */
+  get parameterGroups(): ParameterGroup[] {
+    const groups: ParameterGroup[] = [];
+
+    for (const param of this.order?.parameters ?? []) {
+      const category = (param.displayCategory ?? '').trim();
+      const current = groups[groups.length - 1];
+
+      if (current && current.category === category) current.parameters.push(param);
+      else groups.push({ category, parameters: [param] });
+    }
+
+    return groups;
+  }
+
+  /** The readings offered for a parameter; empty means type it freely. */
+  optionsFor(param: ResultParameter): string[] {
+    return param.options ?? [];
+  }
+
+  /** The datalist element a parameter's input points at, or null when it has none. */
+  optionListId(param: ResultParameter): string | null {
+    return this.optionsFor(param).length > 0 ? `result-options-${param.id}` : null;
   }
 }

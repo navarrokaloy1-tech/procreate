@@ -213,15 +213,15 @@
   }
 }
 
-// The parameter sheet: name, unit and reference per measured line.
-// The parameter sheet: name, unit and reference per measured line.
+// The parameter sheet: name, display category, unit and reference per
+// measured line, with the readings offered for it on a line of its own.
 .params {
   margin-top: 10px;
 
-  // Matches the row grid below so the labels sit over their own columns.
+  // Matches the field grid below so the labels sit over their own columns.
   &__head {
     display: grid;
-    grid-template-columns: 1.6fr 0.9fr 1.1fr auto;
+    grid-template-columns: 1.5fr 1.3fr 0.8fr 1fr auto;
     gap: 10px;
     padding: 0 10px 6px;
     font-size: var(--font-size-sm);
@@ -235,11 +235,10 @@
     }
   }
 
+  // The box around one parameter. It holds two lines now — the fields, and
+  // the options under them — so the grid moved down onto __fields and this is
+  // just the frame.
   &__row {
-    display: grid;
-    grid-template-columns: 1.6fr 0.9fr 1.1fr auto;
-    gap: 10px;
-    align-items: center;
     padding: 8px 10px;
     border: 1px solid var(--border-color);
     border-radius: var(--border-radius);
@@ -248,6 +247,34 @@
 
     .form-control {
       padding: 0.35rem 0.5rem;
+    }
+  }
+
+  &__fields {
+    display: grid;
+    grid-template-columns: 1.5fr 1.3fr 0.8fr 1fr auto;
+    gap: 10px;
+    align-items: center;
+  }
+
+  // The options list, given the whole width: it is a sentence of choices
+  // rather than a value, and squeezed into a column nobody could read what
+  // they had typed.
+  &__options {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+
+    label {
+      flex: 0 0 auto;
+      font-size: var(--font-size-sm);
+      color: var(--text-muted);
+    }
+
+    .form-control {
+      flex: 1 1 auto;
+      min-width: 0;
     }
   }
 
@@ -268,12 +295,19 @@
     display: none;
   }
 
-  .params__row {
+  .params__fields {
     grid-template-columns: 1fr;
   }
 
   .params__actions {
     width: auto;
+  }
+
+  // The label would otherwise take half the line from the input it names.
+  .params__options {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
   }
 }
 

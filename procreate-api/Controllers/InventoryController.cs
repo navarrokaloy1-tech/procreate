@@ -108,10 +108,10 @@ public class InventoryController : ControllerBase
             {
                 var term = SearchTerms.Pattern(token);
                 query = query.Where(i =>
-                    EF.Functions.Like(i.Name, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(i.BrandName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(i.Sku, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(i.Dosage, term, SearchTerms.Escape));
+                    EF.Functions.Like(i.Name.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(i.BrandName.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(i.Sku.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(i.Dosage.ToLower(), term, SearchTerms.Escape));
             }
         }
 

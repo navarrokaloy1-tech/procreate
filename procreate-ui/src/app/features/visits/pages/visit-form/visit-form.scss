@@ -397,3 +397,126 @@
     justify-content: center;
   }
 }
+
+// ------------------------------------------------------------
+// Checkout
+// ------------------------------------------------------------
+// The payment step that opens over the desk once the order is registered.
+
+.checkout {
+  &__position {
+    color: var(--text-muted);
+  }
+
+  &__code {
+    margin: 0 0 12px;
+    font-family: var(--font-mono, monospace);
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+  }
+
+  &__lines {
+    border: 1px solid var(--border-color);
+    border-radius: var(--border-radius);
+    overflow: hidden;
+  }
+
+  &__line {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 12px;
+    cursor: pointer;
+
+    & + & {
+      border-top: 1px solid var(--border-color);
+    }
+
+    &:hover {
+      background: var(--light);
+    }
+
+    // A line already settled is shown rather than hidden, so the clerk can
+    // see the whole consultation and not wonder what is missing from it.
+    &--settled {
+      cursor: default;
+      opacity: 0.6;
+
+      &:hover { background: transparent; }
+    }
+
+    &__name {
+      display: flex;
+      flex-direction: column;
+
+      small {
+        font-size: var(--font-size-sm);
+        color: var(--text-muted);
+      }
+    }
+
+    &__amount {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+
+      small {
+        display: block;
+        font-weight: 400;
+        font-size: var(--font-size-sm);
+        color: var(--text-muted);
+      }
+    }
+  }
+
+  &__fields {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  &__totals {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-color);
+  }
+
+  &__total {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-weight: 600;
+
+    & + & { margin-top: 6px; }
+
+    span:last-child {
+      font-variant-numeric: tabular-nums;
+    }
+
+    // The subtotal and the deduction are working figures; the two that the
+    // patient and the clerk actually act on — what is due, what comes back —
+    // are the ones that carry weight.
+    &--discount {
+      font-weight: 400;
+      color: var(--text-muted);
+    }
+
+    &--due {
+      padding-top: 6px;
+      border-top: 1px solid var(--border-color);
+      font-size: var(--font-size-lg);
+    }
+
+    &--change {
+      color: var(--success, #157347);
+    }
+  }
+}
+
+@media (max-width: 640px) {
+  .checkout__fields {
+    grid-template-columns: 1fr;
+  }
+}

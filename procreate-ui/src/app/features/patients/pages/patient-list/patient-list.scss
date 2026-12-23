@@ -70,3 +70,77 @@
     transform: rotate(360deg);
   }
 }
+
+// ------------------------------------------------------------
+// The registration QR
+// ------------------------------------------------------------
+// What the desk prints and puts where patients wait. Laid out as the sheet it
+// becomes rather than as a dialog, so what is on screen is what comes out of
+// the printer.
+
+.signup-qr {
+  &__body {
+    display: flex;
+    justify-content: center;
+  }
+
+  &__sheet {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 24px 28px 20px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--border-radius);
+    background: #fff;
+    text-align: center;
+  }
+
+  &__clinic {
+    margin: 0;
+    font-size: var(--font-size-sm);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  &__heading {
+    margin: 0 0 10px;
+    font-size: 1.15rem;
+    color: var(--text-primary);
+  }
+
+  &__code {
+    display: block;
+    width: 240px;
+    height: 240px;
+  }
+
+  &__hint {
+    margin: 10px 0 0;
+    font-size: var(--font-size-sm);
+    color: var(--text-secondary);
+  }
+
+  // The address under the code: the fallback when a camera will not read it,
+  // and the thing somebody reads out over the phone.
+  &__url {
+    margin: 0;
+    font-family: var(--font-mono, monospace);
+    font-size: var(--font-size-sm);
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+}
+
+// Printing. The sheet carries .print-reveal, and the global print stylesheet
+// hides the console and lifts the sheet to the top of the page. Only what is
+// particular to this sheet belongs here: the global rule cannot reach `body`
+// from a component stylesheet, since `body` never carries the scoping
+// attribute Angular adds to every selector in this file.
+@media print {
+  .signup-qr__sheet {
+    border: none;
+    padding-top: 48px;
+  }
+}

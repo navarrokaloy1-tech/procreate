@@ -5,6 +5,7 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 import { ApiService } from '../../../../core/services/api';
 import { AuthService } from '../../../../core/services/auth';
 import { ConfirmService } from '../../../../core/services/confirm';
+import * as QRCode from 'qrcode';
 
 export interface Patient {
   id: number;
@@ -57,6 +58,14 @@ export class PatientListComponent implements OnInit, OnDestroy {
   /** Registration/edit sheet state; null id means a new patient. */
   isFormOpen = false;
   formPatientId: number | null = null;
+
+  // --- The code patients scan to register themselves ---------------------
+
+  isSignupQrOpen = false;
+  /** The public sign-up page, as an address a phone camera can open. */
+  signupUrl = '';
+  signupQrDataUrl = '';
+  signupQrError = '';
 
   readonly pageSizeOptions = [5, 10, 15, 20];
 
@@ -178,6 +187,64 @@ export class PatientListComponent implements OnInit, OnDestroy {
     if (!this.canEditPersonalInfo) return;
     this.formPatientId = id;
     this.isFormOpen = true;
+  }
+
+  // ----------------------------------------------------------
+  // The code patients scan to register themselves
+  // ----------------------------------------------------------
+
+  /**
+   * Shows the sign-up page as a QR code, to be printed and put up at the desk.
+   *
+   * The page it points at has been there all along; what was missing was a way
+   * for a patient to reach it without being told an address to type. A code on
+   * the counter is how somebody waiting fills their own details in, on their
+   * own phone, instead of reading them across a desk to a clerk typing.
+   *
+   * Built from the address the console is being used at, so it is right on the
+   * clinic's own domain and right again on a laptop testing against localhost,
+   * with nothing to configure and nothing to go stale.
+   */
+  openSignupQr(): void {
+    this.signupUrl = `${window.location.origin}/register`;
+    this.signupQrError = '';
+    this.signupQrDataUrl = '';
+    this.isSignupQrOpen = true;
+
+    QRCode.toDataURL(this.signupUrl, { errorCorrectionLevel: 'M', margin: 1, width: 320 })
+      .then((url) => {
+        this.signupQrDataUrl = url;
+        this.cdr.markForCheck();
+      })
+      .catch(() => {
+        // The address below the code is the fallback: it can still be typed,
+        // or read out, so the desk is not stuck if drawing the code fails.
+        this.signupQrError = 'The code could not be drawn. The address below still works.';
+        this.cdr.markForCheck();
+      });
+  }
+
+  closeSignupQr(): void {
+    this.isSignupQrOpen = false;
+  }
+
+  /**
+   * Prints the code on its own. Follows the slip-printing convention the
+   * console already uses: body.printing-slip hides the page and the global
+   * stylesheet reveals the one artefact marked .print-reveal, so what comes
+   * out is a sheet for the counter rather than a screenshot of the patient
+   * list behind it.
+   */
+  printSignupQr(): void {
+    document.body.classList.add('printing-slip');
+
+    const cleanup = () => {
+      document.body.classList.remove('printing-slip');
+      window.removeEventListener('afterprint', cleanup);
+    };
+
+    window.addEventListener('afterprint', cleanup);
+    window.print();
   }
 
   newPatient(): void {

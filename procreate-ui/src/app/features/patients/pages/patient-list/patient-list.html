@@ -10,6 +10,15 @@
       </div>
     </div>
     <div class="page-hero__actions">
+      <!--
+        The same registration, done by the patient on their own phone. Put
+        beside the clerk's own button rather than off in a settings page,
+        because it is the other way of doing the thing this button does.
+      -->
+      <button type="button" class="btn btn-hero-ghost" (click)="openSignupQr()">
+        <app-icon name="qr" [size]="16"></app-icon>
+        Registration QR
+      </button>
       <button type="button" class="btn btn-hero" (click)="newPatient()">
         <app-icon name="plus" [size]="16"></app-icon>
         Register Patient
@@ -243,3 +252,62 @@
   (saved)="onFormSaved()"
   (cancelled)="onFormCancelled()"
 ></app-patient-form>
+
+<!--
+  The sign-up page as something to put on the counter. Printed, a patient
+  waiting scans it and fills their own details in on their own phone, rather
+  than reading them across the desk to somebody typing.
+-->
+<div class="modal-backdrop" *ngIf="isSignupQrOpen">
+  <div class="modal-sheet modal-sheet--narrow signup-qr">
+    <div class="modal-sheet__head">
+      <div>
+        <h3 class="modal-sheet__title">
+          <app-icon name="qr" [size]="19"></app-icon>
+          Registration QR
+        </h3>
+        <p class="modal-sheet__desc">
+          Print this and put it where patients wait. Scanning it opens the
+          registration form on their own phone.
+        </p>
+      </div>
+      <button type="button" class="modal-sheet__close" (click)="closeSignupQr()" aria-label="Close">
+        <app-icon name="x" [size]="18"></app-icon>
+      </button>
+    </div>
+
+    <div class="modal-sheet__body signup-qr__body">
+      <div class="alert alert-danger" *ngIf="signupQrError">{{ signupQrError }}</div>
+
+      <!--
+        print-reveal is the app-wide hook for an artefact that is on screen
+        already: the global print stylesheet hides the console and reveals
+        whatever carries it. A rule written in this component's stylesheet
+        instead would be scoped to the component, and `body` never carries
+        that scoping attribute, so it would never match.
+      -->
+      <div class="signup-qr__sheet print-reveal">
+        <p class="signup-qr__clinic">Pro-Create Fertility and OB-GYN Clinic</p>
+        <h4 class="signup-qr__heading">Register yourself</h4>
+
+        <img
+          class="signup-qr__code"
+          *ngIf="signupQrDataUrl"
+          [src]="signupQrDataUrl"
+          alt="QR code opening the patient registration form"
+        />
+
+        <p class="signup-qr__hint">Scan with your phone camera</p>
+        <p class="signup-qr__url">{{ signupUrl }}</p>
+      </div>
+    </div>
+
+    <div class="modal-sheet__foot">
+      <button type="button" class="btn btn-secondary" (click)="closeSignupQr()">Close</button>
+      <button type="button" class="btn btn-primary" (click)="printSignupQr()" [disabled]="!signupQrDataUrl">
+        <app-icon name="printer" [size]="16"></app-icon>
+        Print
+      </button>
+    </div>
+  </div>
+</div>

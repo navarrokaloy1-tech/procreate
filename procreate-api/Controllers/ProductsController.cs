@@ -22,9 +22,9 @@ public class ProductsController : ControllerBase
             {
                 var term = SearchTerms.Pattern(token);
                 query = query.Where(p =>
-                    EF.Functions.Like(p.Name, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(p.Code, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(p.Category, term, SearchTerms.Escape));
+                    EF.Functions.Like(p.Name.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(p.Code.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(p.Category.ToLower(), term, SearchTerms.Escape));
             }
         }
 

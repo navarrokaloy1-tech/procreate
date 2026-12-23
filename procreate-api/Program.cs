@@ -361,6 +361,13 @@ using (var scope = app.Services.CreateScope())
                      // A receipt line against a service rather than a test.
                      ("BillItems", "VisitChargeId", "INTEGER NULL"),
                      ("Visits", "UnallocatedCredit", "TEXT NOT NULL DEFAULT '0.0'"),
+                     // The heading a reading is filed under on the sheet, and
+                     // the readings offered for it at entry. Empty on every
+                     // existing parameter, which is right: a test set up
+                     // before these existed is one ungrouped list typed by
+                     // hand, and stays that way until somebody fills them in.
+                     ("TestParameters", "DisplayCategory", "TEXT NOT NULL DEFAULT ''"),
+                     ("TestParameters", "ResultOptions", "TEXT NOT NULL DEFAULT ''"),
                  })
         {
             var columns = db.Database

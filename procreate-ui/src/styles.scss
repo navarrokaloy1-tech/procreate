@@ -2968,6 +2968,15 @@ textarea.form-control {
 // A component sets `body.printing-slip` before calling window.print() so a
 // single small artefact (a queue ticket, a certificate) prints on its own
 // instead of the whole console. `.print-only` marks that artefact.
+//
+// `.print-reveal` does the same job for an artefact that is already on screen
+// — the QR card inside an open dialog, say — so it carries no screen rule and
+// only the print rules below pick it up.
+//
+// Both markers live here rather than in the component that prints: a
+// component stylesheet is scoped to that component's elements, and `body`
+// never carries the scoping attribute, so `body.printing-slip ...` written
+// there compiles to a selector that can never match and the page prints blank.
 
 .print-only {
   display: none;
@@ -3005,13 +3014,16 @@ textarea.form-control {
     }
 
     .print-only,
-    .print-only * {
+    .print-only *,
+    .print-reveal,
+    .print-reveal * {
       visibility: visible !important;
     }
 
     // Lift it to the top of the page, since its hidden ancestors still
     // occupy their original layout position.
-    .print-only {
+    .print-only,
+    .print-reveal {
       display: block !important;
       position: absolute;
       top: 0;

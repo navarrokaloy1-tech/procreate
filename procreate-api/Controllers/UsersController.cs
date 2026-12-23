@@ -63,9 +63,9 @@ public class UsersController : ControllerBase
             {
                 var term = SearchTerms.Pattern(token);
                 query = query.Where(u =>
-                    EF.Functions.Like(u.FullName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(u.Username, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(u.Email, term, SearchTerms.Escape));
+                    EF.Functions.Like(u.FullName.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(u.Username.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(u.Email.ToLower(), term, SearchTerms.Escape));
             }
         }
 

@@ -269,25 +269,52 @@
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let param of order.parameters">
-                <td class="fw-semibold">{{ param.parameterName }}</td>
-                <td class="text-muted">{{ param.unit || '—' }}</td>
-                <td class="text-muted">{{ referenceRange(param) }}</td>
-                <td>
-                  <input
-                    type="text"
-                    class="form-control value-input"
-                    [value]="resultValues[param.id]"
-                    (input)="onValueChange(param.id, $any($event.target).value)"
-                    [readonly]="isReadOnly"
-                    placeholder="Enter value"
-                    [attr.aria-label]="param.parameterName"
-                  />
-                </td>
-                <td>
-                  <span [class]="flagClass(getFlag(param))">{{ flagLabel(getFlag(param)) }}</span>
-                </td>
-              </tr>
+              <!--
+                Readings under the headings their service gave them. A test
+                with none comes back as one unnamed group and draws exactly as
+                it did before, so nothing set up earlier changes appearance.
+              -->
+              <ng-container *ngFor="let group of parameterGroups">
+                <tr class="param-group" *ngIf="group.category">
+                  <th colspan="5" scope="colgroup">{{ group.category }}</th>
+                </tr>
+
+                <tr *ngFor="let param of group.parameters">
+                  <td class="fw-semibold">{{ param.parameterName }}</td>
+                  <td class="text-muted">{{ param.unit || '—' }}</td>
+                  <td class="text-muted">{{ referenceRange(param) }}</td>
+                  <td>
+                    <!--
+                      A plain text box with the service's readings offered
+                      against it. Offered, not imposed: the list suggests and
+                      the field still takes anything typed over it, so a
+                      reading nobody anticipated gets written down instead of
+                      forced into the nearest option. Parameters with no
+                      options — every number — behave as they always have.
+                    -->
+                    <input
+                      type="text"
+                      class="form-control value-input"
+                      [class.value-input--choice]="optionsFor(param).length > 0"
+                      [value]="resultValues[param.id]"
+                      (input)="onValueChange(param.id, $any($event.target).value)"
+                      [readonly]="isReadOnly"
+                      [attr.list]="optionListId(param)"
+                      [placeholder]="optionsFor(param).length ? 'Select or type' : 'Enter value'"
+                      [attr.aria-label]="param.parameterName"
+                    />
+                    <datalist
+                      *ngIf="optionListId(param) as listId"
+                      [id]="listId"
+                    >
+                      <option *ngFor="let choice of optionsFor(param)" [value]="choice"></option>
+                    </datalist>
+                  </td>
+                  <td>
+                    <span [class]="flagClass(getFlag(param))">{{ flagLabel(getFlag(param)) }}</span>
+                  </td>
+                </tr>
+              </ng-container>
             </tbody>
           </table>
         </div>
@@ -587,13 +614,19 @@
         </tr>
       </thead>
       <tbody>
-        <tr *ngFor="let param of order.parameters">
-          <td>{{ param.parameterName }}</td>
-          <td>{{ resultValues[param.id] || '—' }}</td>
-          <td>{{ param.unit || '—' }}</td>
-          <td>{{ referenceRange(param) }}</td>
-          <td>{{ flagLabel(getFlag(param)) }}</td>
-        </tr>
+        <!-- Grouped the same way the printed sheet groups them. -->
+        <ng-container *ngFor="let group of parameterGroups">
+          <tr class="param-group" *ngIf="group.category">
+            <th colspan="5" scope="colgroup">{{ group.category }}</th>
+          </tr>
+          <tr *ngFor="let param of group.parameters">
+            <td>{{ param.parameterName }}</td>
+            <td>{{ resultValues[param.id] || '—' }}</td>
+            <td>{{ param.unit || '—' }}</td>
+            <td>{{ referenceRange(param) }}</td>
+            <td>{{ flagLabel(getFlag(param)) }}</td>
+          </tr>
+        </ng-container>
       </tbody>
     </table>
   </div>

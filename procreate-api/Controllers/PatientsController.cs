@@ -48,13 +48,17 @@ public class PatientsController : ControllerBase
             {
                 var term = SearchTerms.Pattern(token);
                 query = query.Where(p =>
-                    EF.Functions.Like(p.FirstName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(p.LastName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(p.MiddleName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(p.Suffix, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(p.PatientCode, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(p.ContactNumber, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(p.Email, term, SearchTerms.Escape));
+                    EF.Functions.Like(p.FirstName.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(p.LastName.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(p.MiddleName.ToLower(), term, SearchTerms.Escape) ||
+                    // Suffix is the one nullable column here. This never runs in
+                    // C#, so there is nothing to dereference: in SQL lower(NULL)
+                    // is NULL and the LIKE comes back unknown, which is the
+                    // "no match" we want for a patient who has no suffix.
+                    EF.Functions.Like(p.Suffix!.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(p.PatientCode.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(p.ContactNumber.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(p.Email.ToLower(), term, SearchTerms.Escape));
             }
         }
 

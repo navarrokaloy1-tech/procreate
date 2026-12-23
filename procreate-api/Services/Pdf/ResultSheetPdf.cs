@@ -452,13 +452,18 @@ public class ResultSheetPdf
 
         foreach (var dateGroup in byDate)
         {
-            doc.Add(new Paragraph(dateGroup.Key.ToString("MMMM d, yyyy"))
-                .SetFont(bold).SetFontSize(12).SetFontColor(Rule)
-                .SetMarginTop(16).SetMarginBottom(2)
-                .SetBorderBottom(new SolidBorder(Rule, 1f)).SetPaddingBottom(3));
-
+            // No date heading over the table. The clinic asked for it off the
+            // sheet, and nothing is lost by that: the header block above
+            // already gives the dates that matter to whoever reads the result
+            // — when the specimen was collected and when it was released —
+            // and a third date over the readings only invited the question of
+            // which one it was. The grouping itself stays, so a sheet
+            // covering more than one day still lays its days out in order,
+            // newest first; the margin below is what keeps them apart now the
+            // heading is not there to do it.
             var table = new Table(UnitValue.CreatePercentArray(new float[] { 40, 18, 14, 28 }))
-                .UseAllAvailableWidth();
+                .UseAllAvailableWidth()
+                .SetMarginTop(16);
             table.SetBorder(Border.NO_BORDER);
 
             foreach (var h in new[] { "TEST", "RESULT", "UNIT", "REF. RANGE" })
@@ -483,8 +488,14 @@ public class ResultSheetPdf
 
             foreach (var groupName in order)
             {
+                // Centred, along with the test name under it. These two are
+                // the headings of the sheet — the department or panel, then
+                // the test — and centring them is what the clinic asked for:
+                // it sets them apart from the readings, which stay left
+                // against the column they belong to.
                 table.AddCell(new Cell(1, 4)
-                    .Add(new Paragraph(groupName).SetFont(bold).SetFontSize(10).SetFontColor(Rule))
+                    .Add(new Paragraph(groupName).SetFont(bold).SetFontSize(10).SetFontColor(Rule)
+                        .SetTextAlignment(TextAlignment.CENTER))
                     .SetBorder(Border.NO_BORDER).SetPaddingTop(10).SetPaddingBottom(2));
 
                 foreach (var result in byGroup[groupName])
@@ -507,8 +518,26 @@ public class ResultSheetPdf
                     .SetFont(regular).SetFontSize(9).SetMultipliedLeading(1.3f))
                 .SetBorder(Border.NO_BORDER).SetPaddingLeft(14).SetPaddingBottom(4));
 
+        // The readings, under their display categories where the test has
+        // them. The heading is written when it changes rather than by
+        // regrouping the list, so the order the clinic put its parameters in
+        // is the order they print in — a urinalysis reads Macroscopic, then
+        // Chemical, then Microscopic because that is how it was set up, and
+        // sorting by heading would quietly decide otherwise.
+        var currentCategory = string.Empty;
+
         foreach (var p in result.Parameters)
         {
+            var category = (p.DisplayCategory ?? string.Empty).Trim();
+            if (category.Length > 0 && !category.Equals(currentCategory, StringComparison.OrdinalIgnoreCase))
+            {
+                table.AddCell(new Cell(1, 4)
+                    .Add(new Paragraph(category).SetFont(bold).SetFontSize(8.5f).SetFontColor(Muted))
+                    .SetBorder(Border.NO_BORDER)
+                    .SetPaddingTop(6).SetPaddingBottom(1).SetPaddingLeft(14));
+            }
+            currentCategory = category;
+
             var (mark, abnormal) = FlagMark(p.Flag);
 
             table.AddCell(Body(p.ParameterName, regular).SetPaddingLeft(14));
@@ -524,9 +553,11 @@ public class ResultSheetPdf
         }
     }
 
+    /// <summary>The test's own name, over its readings. Centred, as the heading it is.</summary>
     private static Cell GroupCell(string name, PdfFont bold) =>
         new Cell(1, 4)
-            .Add(new Paragraph((name ?? "").ToUpperInvariant()).SetFont(bold).SetFontSize(9))
+            .Add(new Paragraph((name ?? "").ToUpperInvariant()).SetFont(bold).SetFontSize(9)
+                .SetTextAlignment(TextAlignment.CENTER))
             .SetBorder(Border.NO_BORDER).SetPaddingTop(8).SetPaddingBottom(1);
 
     private static Cell Body(string? text, PdfFont font) =>

@@ -299,3 +299,154 @@
   (scanned)="onScanned($event)"
   (closed)="closeScanner()"
 ></app-qr-scanner>
+
+<!--
+  Checkout. The money for what was just registered, taken where it was
+  registered: the lines come up already ticked, because they are the tests
+  chosen on this screen a moment ago, and the clerk goes straight to the
+  method and the amount. Skipping is a first-class choice — plenty of
+  patients pay on the way out — and Service Payments still settles anything
+  left, and anything older.
+-->
+<div class="modal-backdrop" *ngIf="isCheckoutOpen">
+  <div class="modal-sheet checkout">
+    <div class="modal-sheet__head">
+      <div>
+        <h3 class="modal-sheet__title">
+          <app-icon name="credit-card" [size]="19"></app-icon>
+          Payment
+        </h3>
+        <p class="modal-sheet__desc">
+          {{ checkoutVisit ? checkoutVisit.patientName : 'Loading...' }}
+          <span class="checkout__position" *ngIf="checkoutQueueLength > 1">
+            · patient {{ checkoutPosition }}
+          </span>
+        </p>
+      </div>
+      <button
+        type="button"
+        class="modal-sheet__close"
+        (click)="closeCheckout()"
+        [disabled]="isCheckoutSaving"
+        aria-label="Close"
+      >
+        <app-icon name="x" [size]="18"></app-icon>
+      </button>
+    </div>
+
+    <div class="modal-sheet__body">
+      <div class="alert alert-danger" *ngIf="checkoutError" appScrollOnError>{{ checkoutError }}</div>
+
+      <p class="empty-hint" *ngIf="isCheckoutLoading">Loading the charges...</p>
+
+      <ng-container *ngIf="!isCheckoutLoading && checkoutVisit">
+        <p class="checkout__code">{{ checkoutVisit.visitCode }}</p>
+
+        <div class="checkout__lines">
+          <label
+            class="checkout__line"
+            *ngFor="let line of checkoutLines"
+            [class.checkout__line--settled]="line.settled"
+          >
+            <input
+              type="checkbox"
+              [checked]="isCheckoutPicked(line)"
+              [disabled]="line.settled"
+              (change)="toggleCheckoutLine(line)"
+            />
+            <span class="checkout__line__name">
+              {{ line.description }}
+              <small>{{ line.category }}</small>
+            </span>
+            <span class="checkout__line__amount">
+              &#8369;{{ line.balance | number: '1.2-2' }}
+              <small *ngIf="line.settled">paid</small>
+            </span>
+          </label>
+        </div>
+
+        <div class="checkout__fields">
+          <div class="form-group">
+            <label class="form-label" for="checkoutMethod">Payment method</label>
+            <select
+              id="checkoutMethod"
+              class="form-control"
+              [(ngModel)]="checkoutMethod"
+              name="checkoutMethod"
+            >
+              <option *ngFor="let method of paymentMethods" [value]="method">{{ method }}</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="checkoutDiscount">Discount</label>
+            <input
+              id="checkoutDiscount"
+              type="number"
+              min="0"
+              step="0.01"
+              class="form-control"
+              placeholder="0.00"
+              [(ngModel)]="checkoutDiscount"
+              (ngModelChange)="onCheckoutDiscountChange()"
+              name="checkoutDiscount"
+            />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="checkoutTendered">Amount tendered</label>
+            <input
+              id="checkoutTendered"
+              type="number"
+              min="0"
+              step="0.01"
+              class="form-control"
+              placeholder="0.00"
+              [(ngModel)]="checkoutTendered"
+              name="checkoutTendered"
+            />
+          </div>
+        </div>
+
+        <div class="checkout__totals">
+          <div class="checkout__total">
+            <span>{{ checkoutPickedCount }} line{{ checkoutPickedCount === 1 ? '' : 's' }} selected</span>
+            <span>&#8369;{{ checkoutPickedTotal | number: '1.2-2' }}</span>
+          </div>
+          <div class="checkout__total checkout__total--discount" *ngIf="hasCheckoutDiscount">
+            <span>Less discount</span>
+            <span>&minus;&#8369;{{ checkoutDiscount | number: '1.2-2' }}</span>
+          </div>
+          <div class="checkout__total checkout__total--due" *ngIf="hasCheckoutDiscount">
+            <span>Amount due</span>
+            <span>&#8369;{{ checkoutDue | number: '1.2-2' }}</span>
+          </div>
+          <div class="checkout__total checkout__total--change" *ngIf="checkoutChange > 0">
+            <span>Change</span>
+            <span>&#8369;{{ checkoutChange | number: '1.2-2' }}</span>
+          </div>
+        </div>
+      </ng-container>
+    </div>
+
+    <div class="modal-sheet__foot">
+      <button
+        type="button"
+        class="btn btn-secondary"
+        (click)="skipCheckoutPatient()"
+        [disabled]="isCheckoutSaving"
+      >
+        {{ hasMoreToCheckout ? 'Pay later — next patient' : 'Pay later' }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-primary"
+        (click)="takeCheckoutPayment()"
+        [disabled]="!canTakeCheckoutPayment"
+      >
+        <app-icon name="credit-card" [size]="16"></app-icon>
+        {{ isCheckoutSaving ? 'Taking payment...' : 'Take payment' }}
+      </button>
+    </div>
+  </div>
+</div>

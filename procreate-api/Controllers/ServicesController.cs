@@ -60,9 +60,9 @@ public class ServicesController : ControllerBase
             {
                 var term = SearchTerms.Pattern(token);
                 query = query.Where(p =>
-                    EF.Functions.Like(p.Name, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(p.Code, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(p.Category, term, SearchTerms.Escape));
+                    EF.Functions.Like(p.Name.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(p.Code.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(p.Category.ToLower(), term, SearchTerms.Escape));
             }
         }
 
@@ -226,8 +226,13 @@ public class ServicesController : ControllerBase
             {
                 LabTestId = labTestId,
                 Name = p.Name.Trim(),
+                DisplayCategory = p.DisplayCategory?.Trim() ?? string.Empty,
                 Unit = p.Unit?.Trim() ?? string.Empty,
                 ReferenceRange = p.ReferenceRange?.Trim() ?? string.Empty,
+                // Normalised to one option a line on the way in, so whatever
+                // the screen sent — a typed list, pasted text — is stored the
+                // one way everything downstream reads.
+                ResultOptions = string.Join("\n", TestParameter.SplitOptions(p.ResultOptions)),
                 NormalMin = string.IsNullOrWhiteSpace(p.NormalMin) ? null : p.NormalMin.Trim(),
                 NormalMax = string.IsNullOrWhiteSpace(p.NormalMax) ? null : p.NormalMax.Trim()
             });
@@ -366,8 +371,10 @@ public class ServicesController : ControllerBase
             {
                 x.Id,
                 x.Name,
+                x.DisplayCategory,
                 x.Unit,
                 x.ReferenceRange,
+                x.ResultOptions,
                 x.NormalMin,
                 x.NormalMax
             }),
@@ -382,7 +389,11 @@ public record ServiceParameterInput(
     string? Unit,
     string? ReferenceRange,
     string? NormalMin,
-    string? NormalMax);
+    string? NormalMax,
+    /// <summary>The heading this reading is grouped under; blank for ungrouped.</summary>
+    string? DisplayCategory = null,
+    /// <summary>The readings offered for it, one per line.</summary>
+    string? ResultOptions = null);
 
 public record ServiceRequest(
     string Name,

@@ -84,13 +84,13 @@ public class DoctorsController : ControllerBase
             {
                 var term = SearchTerms.Pattern(token);
                 query = query.Where(d =>
-                    EF.Functions.Like(d.FirstName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(d.LastName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(d.DoctorCode, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(d.PrcLicenseNumber, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(d.Specialty, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(d.Email, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(d.ContactNumber, term, SearchTerms.Escape));
+                    EF.Functions.Like(d.FirstName.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(d.LastName.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(d.DoctorCode.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(d.PrcLicenseNumber.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(d.Specialty.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(d.Email.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(d.ContactNumber.ToLower(), term, SearchTerms.Escape));
             }
         }
 

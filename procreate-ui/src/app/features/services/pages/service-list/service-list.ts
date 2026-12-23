@@ -15,8 +15,16 @@ export interface RequiredItem {
 /** One measured line on the service's result sheet. */
 export interface ServiceParameter {
   name: string;
+  /**
+   * The heading this line is filed under on the sheet — "Macroscopic
+   * Examination" and so on. Blank leaves it ungrouped, which is right for a
+   * test whose readings are one list.
+   */
+  displayCategory: string;
   unit: string;
   referenceRange: string;
+  /** The readings offered at entry, one per line or comma-separated. */
+  resultOptions: string;
   normalMin: string | null;
   normalMax: string | null;
 }
@@ -252,7 +260,16 @@ export class ServiceListComponent implements OnInit, OnDestroy {
       isActive: service.isActive,
     };
     this.requiredItems = service.requiredItems.map((r) => ({ ...r }));
-    this.parameters = (service.parameters ?? []).map((p) => ({ ...p }));
+    this.parameters = (service.parameters ?? []).map((p) => ({
+      ...p,
+      // Filled in for a service saved before these two existed, so the inputs
+      // bind to a string rather than to nothing.
+      displayCategory: p.displayCategory ?? '',
+      // Stored one per line, but this is a single-line input, where a newline
+      // would run the readings together into "YellowLight YellowAmber". Show
+      // them back the way they were typed, separated by commas.
+      resultOptions: (p.resultOptions ?? '').split(/\r?\n/).map((o) => o.trim()).filter((o) => o.length > 0).join(', '),
+    }));
     this.resetInventoryPicker();
     this.modalError = '';
     this.invalidField = null;
@@ -306,10 +323,14 @@ export class ServiceListComponent implements OnInit, OnDestroy {
         inventoryItemId: r.inventoryItemId,
         quantity: r.quantity,
       })),
+      // The ?? '' guards the two newer fields: a service saved before they
+      // existed comes back without them, and trimming undefined throws.
       parameters: this.parameters.map((p) => ({
         name: p.name.trim(),
+        displayCategory: (p.displayCategory ?? '').trim(),
         unit: p.unit.trim(),
         referenceRange: p.referenceRange.trim(),
+        resultOptions: (p.resultOptions ?? '').trim(),
         normalMin: p.normalMin,
         normalMax: p.normalMax,
       })),
@@ -424,7 +445,19 @@ export class ServiceListComponent implements OnInit, OnDestroy {
   // ----------------------------------------------------------
 
   addParameter(): void {
-    this.parameters.push({ name: '', unit: '', referenceRange: '', normalMin: null, normalMax: null });
+    this.parameters.push({
+      name: '',
+      // Carried down from the row above, because parameters are written in
+      // runs: a urinalysis is four macroscopic readings, then six chemical
+      // ones. Retyping the heading for each is how they end up spelled three
+      // ways and grouped as three headings.
+      displayCategory: this.parameters[this.parameters.length - 1]?.displayCategory ?? '',
+      unit: '',
+      referenceRange: '',
+      resultOptions: '',
+      normalMin: null,
+      normalMax: null,
+    });
   }
 
   removeParameter(index: number): void {

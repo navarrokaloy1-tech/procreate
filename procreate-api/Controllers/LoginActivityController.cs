@@ -43,9 +43,9 @@ public class LoginActivityController : ControllerBase
             {
                 var term = SearchTerms.Pattern(token);
                 q = q.Where(a =>
-                    EF.Functions.Like(a.UsernameAttempted, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(a.FullName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(a.IpAddress, term, SearchTerms.Escape));
+                    EF.Functions.Like(a.UsernameAttempted.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(a.FullName.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(a.IpAddress.ToLower(), term, SearchTerms.Escape));
             }
         }
 

@@ -448,39 +448,54 @@
         <div class="params" *ngIf="parameters.length > 0; else noParams">
           <div class="params__head">
             <span>Parameter *</span>
+            <span>Display Category</span>
             <span>Unit</span>
             <span>Reference</span>
             <span class="params__head__spacer"></span>
           </div>
 
           <div class="params__row" *ngFor="let param of parameters; let i = index">
-            <input
-              type="text"
-              class="form-control"
-              [class.is-invalid]="invalidField === 'parameters' && !param.name.trim()"
-              placeholder="e.g. Hemoglobin"
-              [(ngModel)]="param.name"
-              [name]="'paramName' + i"
-              [attr.aria-label]="'Parameter name ' + (i + 1)"
-            />
-            <input
-              type="text"
-              class="form-control"
-              placeholder="e.g. g/dL"
-              [(ngModel)]="param.unit"
-              [name]="'paramUnit' + i"
-              [attr.aria-label]="'Unit for parameter ' + (i + 1)"
-            />
-            <input
-              type="text"
-              class="form-control"
-              placeholder="e.g. 13.5-17.5"
-              [ngModel]="param.referenceRange"
-              (ngModelChange)="onReferenceRangeChange(param, $event)"
-              [name]="'paramRef' + i"
-              [attr.aria-label]="'Reference range for parameter ' + (i + 1)"
-            />
-            <div class="params__actions">
+            <div class="params__fields">
+              <input
+                type="text"
+                class="form-control"
+                [class.is-invalid]="invalidField === 'parameters' && !param.name.trim()"
+                placeholder="e.g. Hemoglobin"
+                [(ngModel)]="param.name"
+                [name]="'paramName' + i"
+                [attr.aria-label]="'Parameter name ' + (i + 1)"
+              />
+              <!--
+                The heading this reading prints under. Left blank the readings
+                run as one list, which is what a blood count wants; a
+                urinalysis is read in three parts and says so here.
+              -->
+              <input
+                type="text"
+                class="form-control"
+                placeholder="e.g. Chemical Examination"
+                [(ngModel)]="param.displayCategory"
+                [name]="'paramCategory' + i"
+                [attr.aria-label]="'Display category for parameter ' + (i + 1)"
+              />
+              <input
+                type="text"
+                class="form-control"
+                placeholder="e.g. g/dL"
+                [(ngModel)]="param.unit"
+                [name]="'paramUnit' + i"
+                [attr.aria-label]="'Unit for parameter ' + (i + 1)"
+              />
+              <input
+                type="text"
+                class="form-control"
+                placeholder="e.g. 13.5-17.5"
+                [ngModel]="param.referenceRange"
+                (ngModelChange)="onReferenceRangeChange(param, $event)"
+                [name]="'paramRef' + i"
+                [attr.aria-label]="'Reference range for parameter ' + (i + 1)"
+              />
+              <div class="params__actions">
               <button
                 type="button"
                 class="table-actions__btn"
@@ -510,6 +525,27 @@
               >
                 <app-icon name="trash" [size]="15"></app-icon>
               </button>
+              </div>
+            </div>
+
+            <!--
+              The readings offered for this parameter when a result is
+              entered. A list, not a closed set: entry offers these and still
+              takes anything typed over them, so an unexpected reading is
+              written down rather than lost. Left blank the field is typed
+              freely, which is what a number wants.
+            -->
+            <div class="params__options">
+              <label [attr.for]="'paramOptions' + i">Result options</label>
+              <input
+                type="text"
+                class="form-control"
+                [id]="'paramOptions' + i"
+                placeholder="Offered at result entry, separated by commas — e.g. Yellow, Light Yellow, Amber"
+                [(ngModel)]="param.resultOptions"
+                [name]="'paramOptions' + i"
+                [attr.aria-label]="'Result options for parameter ' + (i + 1)"
+              />
             </div>
           </div>
         </div>

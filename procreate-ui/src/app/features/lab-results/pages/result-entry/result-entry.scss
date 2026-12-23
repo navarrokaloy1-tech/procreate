@@ -82,6 +82,27 @@
   padding: 0.4rem 0.6rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
+
+  // A parameter answered from a list holds words, not a measurement. Right
+  // alignment and tabular figures are there to line decimal points up, and
+  // they do nothing for "LIGHT YELLOW" but push it against the edge of a box
+  // too narrow to read it in.
+  &--choice {
+    max-width: 220px;
+    text-align: left;
+    font-variant-numeric: normal;
+  }
+}
+
+// The heading a run of readings prints under, inside the results table.
+.param-group th {
+  padding: 14px 16px 4px;
+  background-color: transparent;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
 }
 
 .data-table-scroll {

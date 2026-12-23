@@ -388,7 +388,8 @@ public class ResultDeliveryController : ControllerBase
             {
                 var value = order.Results.FirstOrDefault(r => r.TestParameterId == prm.Id);
                 return new DeliveryParameterDto(
-                    prm.Name, prm.Unit, prm.ReferenceRange, value?.Value ?? "", value?.Flag ?? "");
+                    prm.Name, prm.Unit, prm.ReferenceRange, value?.Value ?? "", value?.Flag ?? "",
+                    prm.DisplayCategory);
             }).ToList(),
             order.BodyPartExamined, order.ClinicalData,
             order.Impressions, order.ReportRemarks,
@@ -479,8 +480,15 @@ public class ResultDeliveryController : ControllerBase
     public record DeliveryDoctorDto(
         int Id, string Name, string Specialty, string PrcLicenseNumber, bool HasSignature);
 
+    /// <summary>
+    /// One reading on the sheet. <c>DisplayCategory</c> is the heading it is
+    /// filed under within its test — a urinalysis is read in three parts, and
+    /// the sheet sets them out under their own headings rather than as one
+    /// list. Blank for a test whose readings need no dividing.
+    /// </summary>
     public record DeliveryParameterDto(
-        string ParameterName, string Unit, string Reference, string Value, string Flag);
+        string ParameterName, string Unit, string Reference, string Value, string Flag,
+        string DisplayCategory = "");
 
     /// <summary>One scan filed against a read study, carried into the sheet.</summary>
     public record DeliveryImageDto(string Caption, string ContentType, byte[] Content);
@@ -585,7 +593,7 @@ public class ResultDeliveryController : ControllerBase
                     var value = o.Results.FirstOrDefault(r => r.TestParameterId == prm.Id);
                     return new DeliveryParameterDto(
                         prm.Name, prm.Unit, prm.ReferenceRange,
-                        value?.Value ?? "", value?.Flag ?? "");
+                        value?.Value ?? "", value?.Flag ?? "", prm.DisplayCategory);
                 }).ToList(),
                 o.BodyPartExamined, o.ClinicalData, o.Impressions, o.ReportRemarks,
                 images.GetValueOrDefault(o.Id)))

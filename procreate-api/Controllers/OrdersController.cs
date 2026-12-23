@@ -25,11 +25,11 @@ public class OrdersController : ControllerBase
             {
                 var term = SearchTerms.Pattern(token);
                 query = query.Where(o =>
-                    EF.Functions.Like(o.OrderCode, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(o.Patient.FirstName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(o.Patient.MiddleName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(o.Patient.LastName, term, SearchTerms.Escape) ||
-                    EF.Functions.Like(o.Patient.PatientCode, term, SearchTerms.Escape));
+                    EF.Functions.Like(o.OrderCode.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(o.Patient.FirstName.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(o.Patient.MiddleName.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(o.Patient.LastName.ToLower(), term, SearchTerms.Escape) ||
+                    EF.Functions.Like(o.Patient.PatientCode.ToLower(), term, SearchTerms.Escape));
             }
         }
 
