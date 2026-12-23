@@ -16,20 +16,12 @@
       </button>
     </div>
 
-    <div class="modal-sheet__tabs">
-      <button
-        *ngFor="let tab of tabs"
-        type="button"
-        class="modal-sheet__tab"
-        [class.active]="activeTab === tab.id"
-        [class.invalid]="tabHasError(tab)"
-        (click)="selectTab(tab.id)"
-      >
-        <app-icon [name]="tab.icon" [size]="15"></app-icon>
-        {{ tab.label }}
-      </button>
-    </div>
-
+    <!--
+      One scrolling page rather than four tabs. The sheet's body already
+      scrolls and its head and footer stay put, so the whole record is read
+      and filled in one pass — which is how the front desk works through it,
+      and what the tabs were getting in the way of.
+    -->
     <div class="modal-sheet__body">
       <div class="alert alert-danger" *ngIf="errorMessage">{{ errorMessage }}</div>
 
@@ -39,8 +31,12 @@
       </div>
 
       <ng-container *ngIf="!isLoading">
-        <!-- Personal Info -->
-        <div class="form-row" *ngIf="activeTab === 'personal'">
+        <p class="form-section">
+          <span class="form-section__dot"></span>
+          Personal Info
+        </p>
+
+        <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="firstName">
               First Name <span class="required-mark">*</span>
@@ -120,29 +116,72 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="civilStatus">Civil Status</label>
-            <select id="civilStatus" class="form-control" formControlName="civilStatus">
+            <label class="form-label" for="civilStatus">
+              Civil Status <span class="required-mark">*</span>
+            </label>
+            <select
+              id="civilStatus"
+              class="form-control"
+              [class.is-invalid]="f['civilStatus'].invalid && f['civilStatus'].touched"
+              formControlName="civilStatus"
+            >
               <option value="">Select status</option>
               <option *ngFor="let option of civilStatusOptions" [value]="option">{{ option }}</option>
             </select>
+            <div class="invalid-feedback" *ngIf="f['civilStatus'].invalid && f['civilStatus'].touched">
+              Civil status is required.
+            </div>
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="occupation">Occupation</label>
-            <input id="occupation" type="text" class="form-control" formControlName="occupation" placeholder="e.g., Teacher" />
+            <label class="form-label" for="occupation">
+              Occupation <span class="required-mark">*</span>
+            </label>
+            <input
+              id="occupation"
+              type="text"
+              class="form-control"
+              [class.is-invalid]="f['occupation'].invalid && f['occupation'].touched"
+              formControlName="occupation"
+              placeholder="e.g., Teacher"
+            />
+            <div class="invalid-feedback" *ngIf="f['occupation'].invalid && f['occupation'].touched">
+              Occupation is required.
+            </div>
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="nationality">Nationality</label>
-            <input id="nationality" type="text" class="form-control" formControlName="nationality" />
+            <label class="form-label" for="nationality">
+              Nationality <span class="required-mark">*</span>
+            </label>
+            <input
+              id="nationality"
+              type="text"
+              class="form-control"
+              [class.is-invalid]="f['nationality'].invalid && f['nationality'].touched"
+              formControlName="nationality"
+            />
+            <div class="invalid-feedback" *ngIf="f['nationality'].invalid && f['nationality'].touched">
+              Nationality is required.
+            </div>
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="referralSource">How did they hear about us?</label>
-            <select id="referralSource" class="form-control" formControlName="referralSource">
-              <option value="">Not specified</option>
+            <label class="form-label" for="referralSource">
+              How did they hear about us? <span class="required-mark">*</span>
+            </label>
+            <select
+              id="referralSource"
+              class="form-control"
+              [class.is-invalid]="f['referralSource'].invalid && f['referralSource'].touched"
+              formControlName="referralSource"
+            >
+              <option value="">Select one</option>
               <option *ngFor="let s of referralSources.slice(1)" [value]="s">{{ s }}</option>
             </select>
+            <div class="invalid-feedback" *ngIf="f['referralSource'].invalid && f['referralSource'].touched">
+              Please choose one.
+            </div>
           </div>
 
           <div class="form-group" *ngIf="referralDetailLabel">
@@ -157,8 +196,12 @@
           </div>
         </div>
 
-        <!-- Contact & Address -->
-        <ng-container *ngIf="activeTab === 'contact'">
+        <p class="form-section">
+          <span class="form-section__dot"></span>
+          Contact Details
+        </p>
+
+        <ng-container>
           <div class="form-row">
             <div class="form-group">
               <label class="form-label" for="contactNumber">
@@ -204,29 +247,42 @@
           </p>
 
           <div class="form-group">
-            <label class="form-label" for="address">Street Address / House No. / Subdivision</label>
+            <label class="form-label" for="address">
+              Street Address / House No. / Subdivision <span class="required-mark">*</span>
+            </label>
             <textarea
               id="address"
               class="form-control"
+              [class.is-invalid]="f['address'].invalid && f['address'].touched"
               formControlName="address"
               placeholder="e.g., 123 Main St., Brgy. Example Subdivision"
               rows="2"
             ></textarea>
+            <div class="invalid-feedback" *ngIf="f['address'].invalid && f['address'].touched">
+              Street address is required.
+            </div>
           </div>
 
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label" for="country">Country</label>
+              <label class="form-label" for="country">
+                Country <span class="required-mark">*</span>
+              </label>
               <app-combo-select
                 inputId="country"
                 formControlName="country"
                 placeholder="Select country"
                 [options]="countryOptions"
               ></app-combo-select>
+              <div class="invalid-feedback" *ngIf="f['country'].invalid && f['country'].touched">
+                Country is required.
+              </div>
             </div>
 
             <div class="form-group">
-              <label class="form-label" for="region">Region</label>
+              <label class="form-label" for="region">
+                Region <span class="required-mark">*</span>
+              </label>
               <!-- Free text for countries we hold no reference data for. -->
               <input
                 *ngIf="regionIsFreeText; else regionPicker"
@@ -247,10 +303,15 @@
                   [locked]="!hasCountry"
                 ></app-combo-select>
               </ng-template>
+              <div class="invalid-feedback" *ngIf="f['region'].invalid && f['region'].touched">
+                Region is required.
+              </div>
             </div>
 
             <div class="form-group">
-              <label class="form-label" for="province">Province</label>
+              <label class="form-label" for="province">
+                Province <span class="required-mark">*</span>
+              </label>
               <input
                 *ngIf="provinceIsFreeText; else provincePicker"
                 id="province"
@@ -270,10 +331,15 @@
                   [locked]="!selectedRegion"
                 ></app-combo-select>
               </ng-template>
+              <div class="invalid-feedback" *ngIf="f['province'].invalid && f['province'].touched">
+                Province is required.
+              </div>
             </div>
 
             <div class="form-group">
-              <label class="form-label" for="city">City / Municipality</label>
+              <label class="form-label" for="city">
+                City / Municipality <span class="required-mark">*</span>
+              </label>
               <!--
                 allowFreeText: the option list is only a suggestion. PSGC has
                 every municipality, but the offline fallback does not, so a
@@ -294,25 +360,38 @@
                 {{ cities.length }} suggestion{{ cities.length === 1 ? '' : 's' }} &mdash;
                 type freely if your municipality is not listed.
               </small>
+              <div class="invalid-feedback" *ngIf="f['city'].invalid && f['city'].touched">
+                City / municipality is required.
+              </div>
             </div>
 
             <div class="form-group">
-              <label class="form-label" for="zipCode">Zip Code</label>
+              <label class="form-label" for="zipCode">
+                Zip Code <span class="required-mark">*</span>
+              </label>
               <input
                 id="zipCode"
                 type="text"
                 class="form-control"
+                [class.is-invalid]="f['zipCode'].invalid && f['zipCode'].touched"
                 formControlName="zipCode"
                 placeholder="e.g., 1600"
                 inputmode="numeric"
                 maxlength="10"
               />
+              <div class="invalid-feedback" *ngIf="f['zipCode'].invalid && f['zipCode'].touched">
+                Zip code is required.
+              </div>
             </div>
           </div>
         </ng-container>
 
-        <!-- Medical & Insurance -->
-        <ng-container *ngIf="activeTab === 'medical'">
+        <p class="form-section">
+          <span class="form-section__dot"></span>
+          Medical &amp; Insurance
+        </p>
+
+        <ng-container>
           <div class="form-group form-group--half">
             <label class="form-label" for="bloodType">Blood Type</label>
             <select id="bloodType" class="form-control" formControlName="bloodType">
@@ -375,40 +454,71 @@
           </div>
         </ng-container>
 
-        <!-- Emergency Contact -->
-        <ng-container *ngIf="activeTab === 'emergency'">
+        <p class="form-section">
+          <span class="form-section__dot"></span>
+          Emergency Contact
+        </p>
+
+        <ng-container>
           <div class="form-group">
-            <label class="form-label" for="emergencyContactName">Contact Person Name</label>
+            <label class="form-label" for="emergencyContactName">
+              Contact Person Name <span class="required-mark">*</span>
+            </label>
             <input
               id="emergencyContactName"
               type="text"
               class="form-control"
+              [class.is-invalid]="f['emergencyContactName'].invalid && f['emergencyContactName'].touched"
               formControlName="emergencyContactName"
               placeholder="Full name"
             />
+            <div
+              class="invalid-feedback"
+              *ngIf="f['emergencyContactName'].invalid && f['emergencyContactName'].touched"
+            >
+              A contact person is required.
+            </div>
           </div>
 
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label" for="emergencyContactRelationship">Relationship</label>
+              <label class="form-label" for="emergencyContactRelationship">
+                Relationship <span class="required-mark">*</span>
+              </label>
               <input
                 id="emergencyContactRelationship"
                 type="text"
                 class="form-control"
+                [class.is-invalid]="f['emergencyContactRelationship'].invalid && f['emergencyContactRelationship'].touched"
                 formControlName="emergencyContactRelationship"
                 placeholder="e.g., Spouse, Parent"
               />
+              <div
+                class="invalid-feedback"
+                *ngIf="f['emergencyContactRelationship'].invalid && f['emergencyContactRelationship'].touched"
+              >
+                Relationship is required.
+              </div>
             </div>
 
             <div class="form-group">
-              <label class="form-label" for="emergencyContactNumber">Contact Number</label>
+              <label class="form-label" for="emergencyContactNumber">
+                Contact Number <span class="required-mark">*</span>
+              </label>
               <input
                 id="emergencyContactNumber"
                 type="tel"
                 class="form-control"
+                [class.is-invalid]="f['emergencyContactNumber'].invalid && f['emergencyContactNumber'].touched"
                 formControlName="emergencyContactNumber"
                 placeholder="09171234567"
               />
+              <div
+                class="invalid-feedback"
+                *ngIf="f['emergencyContactNumber'].invalid && f['emergencyContactNumber'].touched"
+              >
+                A contact number is required.
+              </div>
             </div>
           </div>
 

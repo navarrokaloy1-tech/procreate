@@ -33,9 +33,9 @@ interface ProvinceOption { name: string; }
 interface CityOption { name: string; }
 
 /**
- * Public self-registration kiosk. Uses the same four-tab shape as the staff
- * Add Patient sheet so both collect the same record, and issues a card with a
- * scannable code on success.
+ * Public self-registration kiosk. One scrolling page, the same shape and the
+ * same required fields as the staff Add Patient sheet so both collect the
+ * same record, and it issues a card with a scannable code on success.
  */
 @Component({
   selector: 'app-patient-signup',
@@ -68,48 +68,23 @@ export class PatientSignup implements OnInit, OnDestroy {
   private isPopulating = false;
   private subs = new Subscription();
 
-  readonly tabs = [
-    {
-      id: 'personal',
-      label: 'Personal Info',
-      icon: 'user',
-      controls: [
-        'firstName', 'middleName', 'lastName', 'suffix',
-        'dateOfBirth', 'gender', 'civilStatus', 'occupation', 'nationality',
-        'referralSource', 'referralDetail',
-      ],
-    },
-    {
-      id: 'contact',
-      label: 'Contact & Address',
-      icon: 'phone',
-      controls: [
-        'contactNumber', 'landline', 'email',
-        'address', 'country', 'region', 'province', 'city', 'zipCode',
-      ],
-    },
-    {
-      id: 'medical',
-      label: 'Medical & Insurance',
-      icon: 'heart',
-      controls: [
-        'bloodType', 'philHealthNumber', 'seniorCitizenId',
-        'pwdId', 'hmoProvider', 'hmoAccountNumber',
-      ],
-    },
-    {
-      id: 'emergency',
-      label: 'Emergency Contact',
-      icon: 'alert-triangle',
-      controls: [
-        'emergencyContactName', 'emergencyContactRelationship',
-        'emergencyContactNumber', 'emergencyContactNotes',
-        'password', 'confirmPassword',
-      ],
-    },
+  /**
+   * Every control in the order it appears on the page, so a failed submit can
+   * scroll to the first field that needs attention. The kiosk is one long
+   * scrolling form; there is no tab left to switch to.
+   */
+  private static readonly FIELD_ORDER = [
+    'firstName', 'middleName', 'lastName', 'suffix',
+    'dateOfBirth', 'gender', 'civilStatus', 'occupation', 'nationality',
+    'referralSource', 'referralDetail',
+    'contactNumber', 'landline', 'email',
+    'address', 'country', 'region', 'province', 'city', 'zipCode',
+    'bloodType', 'philHealthNumber', 'seniorCitizenId',
+    'pwdId', 'hmoProvider', 'hmoAccountNumber',
+    'emergencyContactName', 'emergencyContactRelationship',
+    'emergencyContactNumber', 'emergencyContactNotes',
+    'password', 'confirmPassword',
   ];
-
-  activeTab = 'personal';
 
   /** Blank strings rather than null: the API's string columns reject null. */
   private static readonly BLANK = {
@@ -140,29 +115,35 @@ export class PatientSignup implements OnInit, OnDestroy {
       suffix: [blank.suffix],
       dateOfBirth: [blank.dateOfBirth, [Validators.required]],
       gender: [blank.gender, [Validators.required]],
-      civilStatus: [blank.civilStatus],
-      occupation: [blank.occupation],
-      nationality: [blank.nationality],
+      civilStatus: [blank.civilStatus, [Validators.required]],
+      occupation: [blank.occupation, [Validators.required]],
+      nationality: [blank.nationality, [Validators.required]],
       contactNumber: [blank.contactNumber, [Validators.required]],
       landline: [blank.landline],
       email: [blank.email, [Validators.email]],
-      address: [blank.address],
-      country: [blank.country],
-      region: [blank.region],
-      province: [blank.province],
-      city: [blank.city],
-      zipCode: [blank.zipCode],
+      // The whole of the present address is required, so a record always
+      // carries somewhere to send a result to.
+      address: [blank.address, [Validators.required]],
+      country: [blank.country, [Validators.required]],
+      region: [blank.region, [Validators.required]],
+      province: [blank.province, [Validators.required]],
+      city: [blank.city, [Validators.required]],
+      zipCode: [blank.zipCode, [Validators.required]],
       bloodType: [blank.bloodType],
       philHealthNumber: [blank.philHealthNumber],
       seniorCitizenId: [blank.seniorCitizenId],
       pwdId: [blank.pwdId],
       hmoProvider: [blank.hmoProvider],
       hmoAccountNumber: [blank.hmoAccountNumber],
-      referralSource: [blank.referralSource],
+      referralSource: [blank.referralSource, [Validators.required]],
+      // Only asked for when the source is a person, so it cannot be required.
       referralDetail: [blank.referralDetail],
-      emergencyContactName: [blank.emergencyContactName],
-      emergencyContactRelationship: [blank.emergencyContactRelationship],
-      emergencyContactNumber: [blank.emergencyContactNumber],
+      emergencyContactName: [blank.emergencyContactName, [Validators.required]],
+      emergencyContactRelationship: [
+        blank.emergencyContactRelationship,
+        [Validators.required],
+      ],
+      emergencyContactNumber: [blank.emergencyContactNumber, [Validators.required]],
       emergencyContactNotes: [blank.emergencyContactNotes],
 
       // Portal sign-in. Optional: a walk-in can register without an account
@@ -220,10 +201,6 @@ export class PatientSignup implements OnInit, OnDestroy {
     return this.signupForm.controls;
   }
 
-  selectTab(id: string): void {
-    this.activeTab = id;
-  }
-
   readonly referralSources = ['', 'Doctor', 'Another Patient', 'Social Media', 'Walk-in'];
 
   /** Label for the conditional referrer field, or '' to hide it. */
@@ -235,18 +212,35 @@ export class PatientSignup implements OnInit, OnDestroy {
     }
   }
 
-  tabHasError(tab: { controls: string[] }): boolean {
-    return tab.controls.some((name) => {
-      const control = this.signupForm.get(name);
-      return !!control && control.invalid && control.touched;
-    });
-  }
-
-  private revealFirstInvalidTab(): void {
-    const target = this.tabs.find((tab) =>
-      tab.controls.some((name) => this.signupForm.get(name)?.invalid)
+  /**
+   * Brings the first field that still needs filling into view.
+   *
+   * On a phone this form is several screens long, so a submit that fails
+   * without moving the page looks to the patient like a button that does
+   * nothing. Each control's id matches its name, the combo-selects included.
+   */
+  private revealFirstInvalid(): void {
+    const name = PatientSignup.FIELD_ORDER.find(
+      (control) => this.signupForm.get(control)?.invalid
     );
-    if (target) this.activeTab = target.id;
+    if (!name) return;
+
+    // Flush first. Marking the form touched adds a message under every field
+    // that needs one, and each of those makes the page taller above the one
+    // we are scrolling to — so measuring before they render aims at where the
+    // field used to be.
+    this.cdr.detectChanges();
+
+    setTimeout(() => {
+      const field = document.getElementById(name);
+      if (!field) return;
+
+      // Instant, not smooth: a smooth scroll is an animation that anything
+      // touching the scroll position afterwards can cut short, which left the
+      // page parked between the two.
+      field.scrollIntoView({ block: 'center' });
+      field.focus({ preventScroll: true });
+    });
   }
 
   // ----------------------------------------------------------
@@ -444,8 +438,10 @@ export class PatientSignup implements OnInit, OnDestroy {
   submit(): void {
     if (this.signupForm.invalid) {
       this.signupForm.markAllAsTouched();
-      this.revealFirstInvalidTab();
+      // Set before revealing: the banner is one more thing that grows the
+      // page above the field being scrolled to.
       this.errorMessage = 'Please complete the required fields.';
+      this.revealFirstInvalid();
       return;
     }
 
@@ -482,7 +478,6 @@ export class PatientSignup implements OnInit, OnDestroy {
     this.registeredAt = null;
     this.qrDataUrl = '';
     this.errorMessage = '';
-    this.activeTab = 'personal';
 
     this.isPopulating = true;
     this.signupForm.reset(PatientSignup.BLANK);

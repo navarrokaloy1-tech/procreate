@@ -67,50 +67,21 @@ export class PatientFormComponent implements OnInit, OnChanges, OnDestroy {
   private subs = new Subscription();
 
   /**
-   * Tabbed sections. `controls` lets a tab flag itself when one of its own
-   * fields is invalid, and lets submit jump to the first offending tab.
+   * Every control in the order it appears on the sheet. The form is one long
+   * page now, so a failed submit scrolls to the first field that needs
+   * attention instead of switching to the tab that held it.
    */
-  readonly tabs = [
-    {
-      id: 'personal',
-      label: 'Personal Info',
-      icon: 'user',
-      controls: [
-        'firstName', 'middleName', 'lastName', 'suffix',
-        'dateOfBirth', 'gender', 'civilStatus', 'occupation', 'nationality',
-        'referralSource', 'referralDetail',
-      ],
-    },
-    {
-      id: 'contact',
-      label: 'Contact & Address',
-      icon: 'phone',
-      controls: [
-        'contactNumber', 'landline', 'email',
-        'address', 'country', 'region', 'province', 'city', 'zipCode',
-      ],
-    },
-    {
-      id: 'medical',
-      label: 'Medical & Insurance',
-      icon: 'heart',
-      controls: [
-        'bloodType', 'philHealthNumber', 'seniorCitizenId',
-        'pwdId', 'hmoProvider', 'hmoAccountNumber',
-      ],
-    },
-    {
-      id: 'emergency',
-      label: 'Emergency Contact',
-      icon: 'alert-triangle',
-      controls: [
-        'emergencyContactName', 'emergencyContactRelationship',
-        'emergencyContactNumber', 'emergencyContactNotes',
-      ],
-    },
+  private static readonly FIELD_ORDER = [
+    'firstName', 'middleName', 'lastName', 'suffix',
+    'dateOfBirth', 'gender', 'civilStatus', 'occupation', 'nationality',
+    'referralSource', 'referralDetail',
+    'contactNumber', 'landline', 'email',
+    'address', 'country', 'region', 'province', 'city', 'zipCode',
+    'bloodType', 'philHealthNumber', 'seniorCitizenId',
+    'pwdId', 'hmoProvider', 'hmoAccountNumber',
+    'emergencyContactName', 'emergencyContactRelationship',
+    'emergencyContactNumber', 'emergencyContactNotes',
   ];
-
-  activeTab = 'personal';
 
   /**
    * Pristine values for every control. Used both to build the form and to
@@ -185,7 +156,6 @@ export class PatientFormComponent implements OnInit, OnChanges, OnDestroy {
     // Re-arm each time the host opens the sheet, so a previous edit never
     // leaks into the next registration.
     if (changes['open'] && this.open) {
-      this.activeTab = 'personal';
       this.errorMessage = '';
 
       this.isPopulating = true;
@@ -218,29 +188,35 @@ export class PatientFormComponent implements OnInit, OnChanges, OnDestroy {
       suffix: [blank.suffix],
       dateOfBirth: [blank.dateOfBirth, [Validators.required]],
       gender: [blank.gender, [Validators.required]],
-      civilStatus: [blank.civilStatus],
-      occupation: [blank.occupation],
-      nationality: [blank.nationality],
+      civilStatus: [blank.civilStatus, [Validators.required]],
+      occupation: [blank.occupation, [Validators.required]],
+      nationality: [blank.nationality, [Validators.required]],
       contactNumber: [blank.contactNumber, [Validators.required]],
       landline: [blank.landline],
       email: [blank.email, [Validators.email]],
-      address: [blank.address],
-      country: [blank.country],
-      region: [blank.region],
-      province: [blank.province],
-      city: [blank.city],
-      zipCode: [blank.zipCode],
+      // The whole of the present address is required, so a record always
+      // carries somewhere to send a result to.
+      address: [blank.address, [Validators.required]],
+      country: [blank.country, [Validators.required]],
+      region: [blank.region, [Validators.required]],
+      province: [blank.province, [Validators.required]],
+      city: [blank.city, [Validators.required]],
+      zipCode: [blank.zipCode, [Validators.required]],
       bloodType: [blank.bloodType],
       philHealthNumber: [blank.philHealthNumber],
       seniorCitizenId: [blank.seniorCitizenId],
       pwdId: [blank.pwdId],
       hmoProvider: [blank.hmoProvider],
       hmoAccountNumber: [blank.hmoAccountNumber],
-      referralSource: [blank.referralSource],
+      referralSource: [blank.referralSource, [Validators.required]],
+      // Only asked for when the source is a person, so it cannot be required.
       referralDetail: [blank.referralDetail],
-      emergencyContactName: [blank.emergencyContactName],
-      emergencyContactRelationship: [blank.emergencyContactRelationship],
-      emergencyContactNumber: [blank.emergencyContactNumber],
+      emergencyContactName: [blank.emergencyContactName, [Validators.required]],
+      emergencyContactRelationship: [
+        blank.emergencyContactRelationship,
+        [Validators.required],
+      ],
+      emergencyContactNumber: [blank.emergencyContactNumber, [Validators.required]],
       emergencyContactNotes: [blank.emergencyContactNotes],
     });
   }
@@ -264,23 +240,36 @@ export class PatientFormComponent implements OnInit, OnChanges, OnDestroy {
     return this.patientId !== null;
   }
 
-  selectTab(id: string): void {
-    this.activeTab = id;
-  }
-
-  /** True when a tab holds a field that has failed validation and been touched. */
-  tabHasError(tab: { controls: string[] }): boolean {
-    return tab.controls.some((name) => {
-      const control = this.patientForm.get(name);
-      return !!control && control.invalid && control.touched;
-    });
-  }
-
-  private revealFirstInvalidTab(): void {
-    const target = this.tabs.find((tab) =>
-      tab.controls.some((name) => this.patientForm.get(name)?.invalid)
+  /**
+   * Brings the first field that still needs filling into view.
+   *
+   * The sheet is taller than the window, so a submit that fails silently
+   * would leave whoever pressed it staring at the part of the form they had
+   * just finished. Each control's id matches its name, the combo-selects
+   * included, so the field can be found from the form alone.
+   */
+  private revealFirstInvalid(): void {
+    const name = PatientFormComponent.FIELD_ORDER.find(
+      (control) => this.patientForm.get(control)?.invalid
     );
-    if (target) this.activeTab = target.id;
+    if (!name) return;
+
+    // Flush first. Marking the form touched adds a message under every field
+    // that needs one, and each of those makes the page taller above the one
+    // we are scrolling to — so measuring before they render aims at where the
+    // field used to be.
+    this.cdr.detectChanges();
+
+    setTimeout(() => {
+      const field = document.getElementById(name);
+      if (!field) return;
+
+      // Instant, not smooth: a smooth scroll is an animation that anything
+      // touching the scroll position afterwards can cut short, which left the
+      // sheet parked between the two.
+      field.scrollIntoView({ block: 'center' });
+      field.focus({ preventScroll: true });
+    });
   }
 
   // ----------------------------------------------------------
@@ -483,7 +472,8 @@ export class PatientFormComponent implements OnInit, OnChanges, OnDestroy {
   onSubmit(): void {
     if (this.patientForm.invalid) {
       this.patientForm.markAllAsTouched();
-      this.revealFirstInvalidTab();
+      this.errorMessage = 'Please complete the required fields.';
+      this.revealFirstInvalid();
       return;
     }
 
